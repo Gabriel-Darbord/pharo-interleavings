@@ -25,7 +25,8 @@ Class {
 		'lastReads',
 		'label',
 		'steps',
-		'stands'
+		'stands',
+		'births'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -57,6 +58,17 @@ ILProcess class >> join: anArray to: clocks [
 	^ joined
 ]
 
+{ #category : 'accessing' }
+ILProcess class >> label: anInteger of: aLabel [
+	"The processes that the main one makes are 1, 2 and so on, and those that 2 makes are 2.1, 2.2"
+
+	^ aLabel = 'main'
+		  ifTrue: [ anInteger printString ]
+		  ifFalse: [ '{1}.{2}' format: {
+					  aLabel.
+					  anInteger } ]
+]
+
 { #category : 'hashing' }
 ILProcess class >> mix: first with: second [
 	"Answer a number of 58 bits, always a small integer. Each half of each argument has a factor of its own"
@@ -73,15 +85,6 @@ ILProcess class >> on: aProcess id: anInteger index: anIndex [
 	^ self new
 		  setProcess: aProcess id: anInteger index: anIndex;
 		  yourself
-]
-
-{ #category : 'accessing' }
-ILProcess >> beChild: anInteger of: anILProcess [
-	"The processes that the main one starts are 1, 2 and so on, and those that 2 starts are 2.1, 2.2"
-
-	label := anILProcess label = 'main'
-		         ifTrue: [ anInteger printString ]
-		         ifFalse: [ '{1}.{2}' format: { anILProcess label. anInteger } ]
 ]
 
 { #category : 'changing' }
@@ -231,6 +234,11 @@ ILProcess >> label [
 ]
 
 { #category : 'accessing' }
+ILProcess >> label: aString [
+	label := aString
+]
+
+{ #category : 'accessing' }
 ILProcess >> locationAt: slot for: aLog [
 
 	^ (self recordFor: aLog) locationAt: slot for: aLog
@@ -250,12 +258,19 @@ ILProcess >> name [
 	^ (process instVarNamed: #name) ifNil: [ 'process ' , label ]
 ]
 
-{ #category : 'accessing' }
-ILProcess >> newChildFor: aProcess index: anInteger [
-	| child |
-	child := self class on: aProcess id: self nextChildId index: anInteger.
-	child beChild: children of: self.
-	^ child
+{ #category : 'initialization' }
+ILProcess >> newChildFor: aProcess label: aString index: anInteger [
+	^ (self class on: aProcess id: self nextChildId index: anInteger)
+		  label: aString;
+		  yourself
+]
+
+{ #category : 'initialization' }
+ILProcess >> newChildLabel [
+	"I make a process. It may never be started, and still counts"
+
+	births := births + 1.
+	^ self class label: births of: label
 ]
 
 { #category : 'accessing' }
@@ -338,7 +353,7 @@ ILProcess >> rereads: anInteger [
 	anInteger = 0 ifTrue: [ stands := Set new ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'initialization' }
 ILProcess >> setProcess: aProcess id: anInteger index: anIndex [
 	process := aProcess.
 	label := 'main'.
@@ -347,7 +362,7 @@ ILProcess >> setProcess: aProcess id: anInteger index: anIndex [
 	hash := anInteger.
 	clocks := Array new: anIndex withAll: 0.
 	clocks at: anIndex put: 1.
-	idle := children := recordCount := rereads := steps := 0.
+	idle := children := births := recordCount := rereads := steps := 0.
 	ended := started := false.
 	lastReads := IdentityDictionary new
 ]

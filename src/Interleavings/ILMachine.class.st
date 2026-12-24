@@ -1275,7 +1275,6 @@ ILMachine >> trapUnhandledError: aCode [
 	"Pharo would open a debugger and suspend the process"
 
 	error := context top.
-	(error respondsTo: #exception) ifTrue: [ error exception ifNotNil: [ :cause | error := cause ] ].
 	self stop.
 	^ true
 ]

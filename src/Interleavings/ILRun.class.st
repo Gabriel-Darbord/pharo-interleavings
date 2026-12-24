@@ -126,18 +126,9 @@ ILRun >> failure: aSymbol text: aString processes: processes [
 
 { #category : 'concluding' }
 ILRun >> failureOf: anException [
-	| kind context |
-	kind := self kindOf: anException.
-	context := anException signalerContext.
-	failingContext := context.
+	failingContext := (InterleavingFailure causeOf: anException) signalerContext.
 	[ failingContext isNotNil and: [ ILFrame isSystem: failingContext ] ] whileTrue: [ failingContext := failingContext sender ].
-	^ InterleavingFailure
-		  kind: kind
-		  text: (kind = #assertion
-				   ifTrue: [ 'An assertion failed: {1}' format: { (anException messageText ifNil: [ '' ]) } ]
-				   ifFalse: [ 'Nothing handled {1}' format: { anException description } ])
-		  process: scheduler active name
-		  place: (context ifNotNil: [ (ILFrame framesOf: context) last place ])
+	^ InterleavingFailure ofException: anException process: scheduler active name
 ]
 
 { #category : 'concluding' }
@@ -161,16 +152,6 @@ ILRun >> initialize [
 	super initialize.
 	alarm := 100000.
 	allowsLeftBehind := false
-]
-
-{ #category : 'concluding' }
-ILRun >> kindOf: anException [
-	"SUnit says which exceptions stand for a failed or a skipped test"
-
-	(anException isKindOf: AssertionFailure) ifTrue: [ ^ #assertion ].
-	(anException isKindOf: TestResult failure) ifTrue: [ ^ #assertion ].
-	(anException isKindOf: TestResult skip) ifTrue: [ ^ #skip ].
-	^ #error
 ]
 
 { #category : 'concluding' }
@@ -232,8 +213,8 @@ ILRun >> prepare: aBlock [
 	| holder |
 	changes := ILChanges new.
 	machine ifNil: [ machine := ILMachine new ].
+	scheduler ifNil: [ scheduler := ILScheduler new ].
 	log := self newLog library: library; yourself.
-	scheduler := ILScheduler new.
 	scheduler machine: machine library: library log: log changes: changes.
 	scheduler strategy: strategy; observer: story.
 	machine library: library scheduler: scheduler log: log changes: changes.
@@ -249,6 +230,14 @@ ILRun >> prepare: aBlock [
 ILRun >> printOn: aStream [
 	failure ifNotNil: [ ^ aStream print: failure ].
 	aStream << 'No failure. The block answered '; print: outcome
+]
+
+{ #category : 'settings' }
+ILRun >> recordOn: anILRecorder [
+	"Note what real processes have to do to run in the same order"
+
+	machine := ILRecordingMachine new.
+	scheduler := anILRecorder
 ]
 
 { #category : 'accessing' }

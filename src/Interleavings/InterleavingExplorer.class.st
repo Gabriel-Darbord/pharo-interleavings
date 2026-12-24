@@ -177,7 +177,7 @@ InterleavingExplorer >> maxSwitches: anInteger [
 { #category : 'exploring' }
 InterleavingExplorer >> newRunWith: aStrategy [
 	^ (ILRun library: library strategy: aStrategy)
-		  alarm: (maxSteps ifNil: [ 3000000 ]);
+		  alarm: (maxSteps ifNil: [ self stepsOfFirstRun ]);
 		  allowsLeftBehind: allowsLeftBehind;
 		  yourself
 ]
@@ -215,7 +215,7 @@ InterleavingExplorer >> run: aBlock with: aStrategy [
 	| run |
 	run := self newRunWith: aStrategy.
 	run run: aBlock.
-	maxSteps ifNil: [ maxSteps := run machine points * 100 max: 100000 ].
+	maxSteps ifNil: [ maxSteps := (run machine points * 100 max: 100000) min: self stepsOfFirstRun * 3 ].
 	^ run
 ]
 
@@ -239,18 +239,26 @@ InterleavingExplorer >> seed: anInteger [
 	seed := anInteger
 ]
 
+{ #category : 'exploring' }
+InterleavingExplorer >> stepsOfFirstRun [
+	"Nothing is known yet of how long the test should take"
+
+	^ 1000000
+]
+
 { #category : 'replaying' }
-InterleavingExplorer >> tell: aSchedule of: aBlock [
-	"The same, and the run answered has a story. What the processes share must be known before it is told, so there may be two runs"
+InterleavingExplorer >> tell: aFailure with: aSchedule of: aBlock [
+	"Answer the story of a run that fails. What the processes share must be known before it is told, so there may be two runs. A run without end is told as far as one may want to read"
 
 	| run |
 	[
 	run := self newRunWith: (ILReplay switches: aSchedule switches).
+	aFailure kind = #endless ifTrue: [ run alarm: 3000 ].
 	run
 		tell;
 		run: aBlock.
 	run log hasGrown ] whileTrue.
-	^ run
+	^ run story
 ]
 
 { #category : 'settings' }
@@ -258,6 +266,11 @@ InterleavingExplorer >> timeLimit: aDuration [
 	"Begin no other schedule after this time. The first part gets half of it. nil means no limit"
 
 	timeLimit := aDuration
+]
+
+{ #category : 'accessing' }
+InterleavingExplorer >> timeToShrink [
+	^ timeLimit ifNil: [ 10 seconds ]
 ]
 
 { #category : 'exploring' }

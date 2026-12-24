@@ -24,10 +24,45 @@ Class {
 }
 
 { #category : 'instance creation' }
+InterleavingFailure class >> causeOf: anException [
+	"Pharo signals an UnhandledError about the exception that nothing handled"
+
+	^ (anException isKindOf: UnhandledException)
+		  ifTrue: [ anException exception ifNil: [ anException ] ]
+		  ifFalse: [ anException ]
+]
+
+{ #category : 'instance creation' }
 InterleavingFailure class >> kind: aSymbol text: aString process: aName place: aPlace [
 	^ self new
 		  kind: aSymbol text: aString process: aName place: aPlace;
 		  yourself
+]
+
+{ #category : 'instance creation' }
+InterleavingFailure class >> kindOf: anException [
+	"SUnit says which exceptions stand for a failed or a skipped test"
+
+	(anException isKindOf: AssertionFailure) ifTrue: [ ^ #assertion ].
+	(anException isKindOf: TestResult failure) ifTrue: [ ^ #assertion ].
+	(anException isKindOf: TestResult skip) ifTrue: [ ^ #skip ].
+	^ #error
+]
+
+{ #category : 'instance creation' }
+InterleavingFailure class >> ofException: anException process: aName [
+	"Nothing handled anException in the process of this name"
+
+	| cause kind |
+	cause := self causeOf: anException.
+	kind := self kindOf: cause.
+	^ self
+		  kind: kind
+		  text: (kind = #assertion
+				   ifTrue: [ 'An assertion failed: {1}' format: { (cause messageText ifNil: [ '' ]) } ]
+				   ifFalse: [ 'Nothing handled {1}' format: { cause description } ])
+		  process: aName
+		  place: (cause signalerContext ifNotNil: [ :context | (ILFrame framesOf: context) last place ])
 ]
 
 { #category : 'comparing' }

@@ -10,7 +10,8 @@ Class {
 		'failure',
 		'switches',
 		'tries',
-		'maxTries'
+		'maxTries',
+		'deadline'
 	],
 	#category : 'Interleavings-Search',
 	#package : 'Interleavings',
@@ -22,7 +23,8 @@ ILShrinker >> explorer: anExplorer block: aBlock failure: aFailure switches: anA
 	explorer := anExplorer.
 	block := aBlock.
 	failure := aFailure.
-	switches := anArray
+	switches := anArray.
+	deadline := Time microsecondClockValue + anExplorer timeToShrink asMicroseconds
 ]
 
 { #category : 'accessing' }
@@ -39,6 +41,11 @@ ILShrinker >> initialize [
 	maxTries := 500
 ]
 
+{ #category : 'testing' }
+ILShrinker >> mayGoOn [
+	^ tries < maxTries and: [ Time microsecondClockValue < deadline ]
+]
+
 { #category : 'shrinking' }
 ILShrinker >> removeParts: size [
 	"Answer whether some part of this size could go"
@@ -46,7 +53,7 @@ ILShrinker >> removeParts: size [
 	| start hasRemoved |
 	hasRemoved := false.
 	start := 1.
-	[ start <= switches size and: [ tries < maxTries ] ] whileTrue: [
+	[ start <= switches size and: [ self mayGoOn ] ] whileTrue: [
 		(self try: (switches copyReplaceFrom: start to: (start + size - 1 min: switches size) with: #(  )))
 			ifTrue: [ hasRemoved := true ]
 			ifFalse: [ start := start + size ] ].
@@ -57,7 +64,7 @@ ILShrinker >> removeParts: size [
 ILShrinker >> shrink [
 	| size |
 	size := switches size + 1 // 2.
-	[ size > 0 and: [ tries < maxTries ] ] whileTrue: [
+	[ size > 0 and: [ self mayGoOn ] ] whileTrue: [
 		(self removeParts: size) ifFalse: [ size := size // 2 ] ]
 ]
 

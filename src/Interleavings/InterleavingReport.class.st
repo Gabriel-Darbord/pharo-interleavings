@@ -90,6 +90,17 @@ InterleavingReport >> blockSource: aString [
 	blockSource := aString
 ]
 
+{ #category : 'playing again' }
+InterleavingReport >> confirm [
+	"Run the failing schedule with the real processes of Pharo. Answer an InterleavingConfirmation, or nil when nothing failed"
+
+	self hasFailed ifFalse: [ ^ nil ].
+	^ InterleavingConfirmation new
+		  explorer: explorer block: block schedule: schedule failure: failure;
+		  confirm;
+		  yourself
+]
+
 { #category : 'accessing' }
 InterleavingReport >> coverage [
 	^ searches
@@ -147,7 +158,7 @@ InterleavingReport >> finish [
 	duration := Duration microSeconds: Time microsecondClockValue - duration.
 	found ifNil: [ ^ self ].
 	self shrink.
-	story := (explorer tell: schedule of: block) story
+	story := explorer tell: failure with: schedule of: block
 ]
 
 { #category : 'accessing' }

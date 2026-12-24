@@ -42,7 +42,8 @@ Class {
 		'cutShort',
 		'enteredAt',
 		'isInterrupting',
-		'isExpiring'
+		'isExpiring',
+		'labels'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -97,10 +98,10 @@ ILScheduler >> add: aProcess toStartOf: aList [
 ILScheduler >> adopt: anObject [
 	"The run has made a semaphore or a process"
 
-	semaphores at: anObject put: ((anObject isKindOf: Semaphore) ifTrue: [
-				 ILSemaphore new
-					 semaphore: anObject list: anObject id: active nextKey;
-					 yourself ])
+	(anObject isKindOf: Semaphore) ifFalse: [ ^ labels at: anObject put: active newChildLabel ].
+	semaphores at: anObject put: (ILSemaphore new
+			 semaphore: anObject list: anObject id: active nextKey;
+			 yourself)
 ]
 
 { #category : 'deciding' }
@@ -258,6 +259,7 @@ ILScheduler >> initialize [
 	super initialize.
 	processes := IdentityDictionary new.
 	semaphores := IdentityDictionary new.
+	labels := IdentityDictionary new.
 	semaphoreHash := clockReads := skips := switchedAt := enteredAt := lateTimers := 0.
 	clock := self class startOfTime.
 	arrived := cutsSpins := cutShort := isInterrupting := isExpiring := false.
@@ -310,9 +312,10 @@ ILScheduler >> known: aProcess [
 	"Answer what is known of aProcess, which the run may only just have made"
 
 	^ processes at: aProcess ifAbsent: [
-		  (semaphores includesKey: aProcess) ifFalse: [
-			  InterleavingLimit signal: ('the process {1} was not made by the test, and the library does not control it' format: { aProcess name }) ].
-		  self add: (active newChildFor: aProcess index: processes size + 1) ]
+		  | label |
+		  label := labels at: aProcess ifAbsent: [
+			           InterleavingLimit signal: ('the process {1} was not made by the test, and the library does not control it' format: { aProcess name }) ].
+		  self add: (active newChildFor: aProcess label: label index: processes size + 1) ]
 ]
 
 { #category : 'switching' }
@@ -544,12 +547,6 @@ ILScheduler >> semaphoreFor: aSemaphore [
 	^ semaphores at: aSemaphore ifAbsentPut: [ self outsider: aSemaphore ]
 ]
 
-{ #category : 'accessing' }
-ILScheduler >> semaphores [
-
-	^ semaphores
-]
-
 { #category : 'semaphores' }
 ILScheduler >> setSignals: anInteger of: anILSemaphore [
 
@@ -641,7 +638,9 @@ ILScheduler >> startDelays [
 		instVarNamed: #runTimerEventLoop put: true;
 		instVarNamed: #timerEventLoop put: process.
 	timer := self register: process id: 80.
-	timer beStarted.
+	timer
+		label: 'timer';
+		beStarted.
 	self add: active process toStartOf: self readyList.
 	self transferTo: timer.
 	^ delayScheduler
@@ -683,7 +682,7 @@ ILScheduler >> suspend: aProcess [
 	(self remove: aProcess from: list) ifFalse: [ ^ nil ].
 	aProcess instVarAt: 4 put: nil.
 	semaphores do: [ :each |
-			(each isNotNil and: [ each list == list ]) ifTrue: [
+			each list == list ifTrue: [
 					self changed: each.
 					list := each semaphore ] ].
 	self updateMachine.
