@@ -450,7 +450,7 @@ ILScheduler >> point [
 ILScheduler >> preempt [
 	"Something of higher priority interrupted the active process. Whatever it was, the first of the list goes on after it"
 
-	self add: active process toEndOf: self readyList.
+	self putActiveBack.
 	isInterrupting := true.
 	self transferTo: self nextReady
 ]
@@ -472,6 +472,14 @@ ILScheduler >> processes [
 ILScheduler >> processor [
 
 	^ processor
+]
+
+{ #category : 'switching' }
+ILScheduler >> putActiveBack [
+	"The active process may turn out to be the next one. So it needs the context where it stops now, and not the one where it stopped the last time"
+
+	self add: active process toEndOf: self readyList.
+	self leaveActive
 ]
 
 { #category : 'time' }
@@ -840,12 +848,13 @@ ILScheduler >> wake: anILProcess [
 
 { #category : 'primitives' }
 ILScheduler >> yield [
+
 	log note: #yields of: nil.
 	log beVisible.
 	active mix: 5.
 	(self readyList instVarAt: 1) ifNil: [ ^ self ].
 	strategy gaveWay: active.
-	self add: active process toEndOf: self readyList.
+	self putActiveBack.
 	self switchToNext
 ]
 

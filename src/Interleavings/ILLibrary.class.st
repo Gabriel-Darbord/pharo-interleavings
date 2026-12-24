@@ -118,6 +118,7 @@ ILLibrary >> handlerForNamed: aCompiledCode [
 	module := (aCompiledCode literalAt: 1) first ifNil: [ '' ].
 	function := (aCompiledCode literalAt: 1) second.
 	(ILMachine clockFunctions includes: function) ifTrue: [ ^ #primitiveClock: ].
+	(module isEmpty and: [ function = #primitiveFFIIntegerAt ]) ifTrue: [ ^ #primitiveForeignInteger: ].
 	((allowedModules includes: module asString) or: [ ILMachine isSafe: function of: module ]) ifTrue: [ ^ #primitiveNamed: ].
 	^ #primitiveOutside:
 ]

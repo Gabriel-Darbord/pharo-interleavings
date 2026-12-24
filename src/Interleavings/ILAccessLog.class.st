@@ -44,9 +44,12 @@ ILAccessLog >> beginStep [
 
 { #category : 'recording' }
 ILAccessLog >> create: anObject [
-	"The current process made anObject. Its name comes from there, so that it does not depend on who uses it first. Answer it"
+	"The current process made anObject. Its name comes from there, so that it does not depend on who uses it first, and so does its hash: the virtual machine would take a random one as soon as my dictionary asks for it, and the order of a set would change from run to run. Answer it"
 
-	records at: anObject put: current nextKey.
+	| key |
+	key := current nextKey.
+	anObject tryPrimitive: 161 withArgs: { (key \\ 4194303 + 1) }.
+	records at: anObject put: key.
 	^ anObject
 ]
 

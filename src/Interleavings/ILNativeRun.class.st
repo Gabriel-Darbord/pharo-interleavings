@@ -206,7 +206,10 @@ ILNativeRun >> waitUntil: milliseconds [
 ILNativeRun >> waitUntilAwake: labels [
 	"The process keeps its turn until the timer interrupts it and wakes the others. It gives up when this takes much longer than in the simulation"
 
-	| sleepers |
+	| sleepers stands |
 	sleepers := self tracks select: [ :each | labels includes: each label ].
-	[ (sleepers noneSatisfy: [ :each | each isWaiting ]) or: [ Time microsecondClockValue - start > (duration + 200 * 1000) ] ] whileFalse
+	stands := sleepers collect: [ :each | each stand ].
+	[
+		((1 to: sleepers size) allSatisfy: [ :each | (sleepers at: each) hasMovedFrom: (stands at: each) ]) or: [
+			Time microsecondClockValue - start > (duration + 200 * 1000) ] ] whileFalse
 ]

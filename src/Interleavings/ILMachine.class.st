@@ -50,14 +50,12 @@ ILMachine class >> clockFunctions [
 
 { #category : 'primitives' }
 ILMachine class >> handlerForPrimitive: index [
-	"The message that does primitive index. From 256 on, a method only answers a constant, and from 264 on a variable. From 520 on come the primitives of small floating point numbers"
+	"The message that does primitive index. From 256 on, a method only answers a constant, and from 264 to 519 a variable. From 541 to 559 come the primitives of small floating point numbers"
 
-	index > 559 ifTrue: [ ^ #primitiveOutside: ].
-	index >= 541 ifTrue: [ ^ #primitivePure: ].
-	index >= 520 ifTrue: [ ^ #primitiveOutside: ].
-	index >= 264 ifTrue: [ ^ #primitiveGetter: ].
-	index >= 256 ifTrue: [ ^ #primitiveQuick: ].
-	^ (PrimitiveHandlers ifNil: [ PrimitiveHandlers := self newPrimitiveHandlers ]) at: index
+	(index between: 264 and: 519) ifTrue: [ ^ #primitiveGetter: ].
+	(index between: 256 and: 263) ifTrue: [ ^ #primitiveQuick: ].
+	(index between: 541 and: 559) ifTrue: [ ^ #primitivePure: ].
+	^ (PrimitiveHandlers ifNil: [ PrimitiveHandlers := self newPrimitiveHandlers ]) at: index ifAbsent: [ #primitiveOutside: ]
 ]
 
 { #category : 'primitives' }
@@ -74,7 +72,7 @@ ILMachine class >> newPrimitiveHandlers [
 	"Whatever is not named here is outside: the library does not know what it does"
 
 	| handlers |
-	handlers := Array new: 255 withAll: #primitiveOutside:.
+	handlers := Array new: 629 withAll: #primitiveOutside:.
 	self primitiveGroups do: [ :group | group value do: [ :index | handlers at: index put: group key ] ].
 	^ handlers
 ]
@@ -84,13 +82,17 @@ ILMachine class >> primitiveGroups [
 	"Primitives 1 to 59 are arithmetic. The others are named in the initialization of the virtual machine"
 
 	^ {
-		  (#primitivePure: -> ((1 to: 59) asArray , #( 62 68 76 79 110 111 112 130 131 142 149 159 163 164 169 170 171 175 176 180 181 183 184 195 196 197 210 211 212 214
-		   215 254 ))).
+		  (#primitivePure: -> ((1 to: 59) asArray
+		    ,
+		    #( 62 68 76 79 110 111 112 130 131 142 149 159 163 164 169 170 171 175 176 180 181 183 184 195 196 197 210 211 212 214 215
+		       254 ))).
 		  (#primitiveNew: -> #( 70 71 )).
 		  (#primitiveCopy: -> #( 148 )).
 		  (#primitiveFails: -> #( 19 172 185 186 187 198 199 )).
 		  (#primitiveRead: -> #( 60 63 143 165 )).
 		  (#primitiveWrite: -> #( 61 64 144 166 )).
+		  (#primitiveReadNumber: -> (600 to: 614)).
+		  (#primitiveWriteNumber: -> (615 to: 629)).
 		  (#primitiveReadSlot: -> #( 73 173 )).
 		  (#primitiveWriteSlot: -> #( 74 174 )).
 		  (#primitiveReadAll: -> #( 132 156 158 168 )).
@@ -565,6 +567,14 @@ ILMachine >> primitiveFlush: aCode [
 	^ self primitivePure: aCode
 ]
 
+{ #category : 'primitives - elements' }
+ILMachine >> primitiveForeignInteger: aCode [
+	"integerOfObject:at:size:signed: reads from an array in the image, or through an address outside of it. Only the first one is under control"
+
+	(self argument: 1 of: aCode numArgs) class == ByteArray ifFalse: [ ^ self primitiveOutside: aCode ].
+	^ self primitiveNamed: aCode
+]
+
 { #category : 'primitives' }
 ILMachine >> primitiveGetter: aCode [
 	| owner index |
@@ -710,6 +720,19 @@ ILMachine >> primitiveReadAll: aCode [
 ]
 
 { #category : 'primitives - elements' }
+ILMachine >> primitiveReadNumber: aCode [
+	"A number or an address of several bytes, read from an array in the image. Memory outside the image has other primitives, which stay a limit"
+
+	| count result |
+	count := aCode numArgs.
+	self readAll: (self argument: 0 of: count).
+	result := self receiver: (self argument: 0 of: count) tryPrimitive: aCode primitive withArguments: (self argumentsOf: count).
+	result == self ifTrue: [ ^ false ].
+	result class isImmediateClass ifFalse: [ log create: result ].
+	^ self answer: result numArgs: count
+]
+
+{ #category : 'primitives - elements' }
 ILMachine >> primitiveReadSlot: aCode [
 	"instVarAt: and its like"
 
@@ -808,6 +831,26 @@ ILMachine >> primitiveWrite: aCode [
 	result := self receiver: (self argument: 0 of: count) tryPrimitive: aCode primitive withArguments: (self argumentsOf: count).
 	result == self ifTrue: [ ^ false ].
 	self wrote: index of: owner from: old.
+	^ self answer: result numArgs: count
+]
+
+{ #category : 'primitives - elements' }
+ILMachine >> primitiveWriteNumber: aCode [
+	"A number or an address of several bytes, written into an array in the image"
+
+	| count owner offset places olds result |
+	count := aCode numArgs.
+	owner := self argument: 0 of: count.
+	offset := self argument: 1 of: count.
+	offset class == SmallInteger ifFalse: [ ^ false ].
+	places := owner class isBytes
+		          ifTrue: [ (offset + 1 max: 1) to: (offset + 8 min: owner basicSize) ]
+		          ifFalse: [ 1 to: owner basicSize ].
+	olds := places collect: [ :index | owner basicAt: index ] as: Array.
+	result := self receiver: owner tryPrimitive: aCode primitive withArguments: (self argumentsOf: count).
+	result == self ifTrue: [ ^ false ].
+	places with: olds do: [ :index :old | (owner basicAt: index) = old ifFalse: [ self wrote: index of: owner from: old ] ].
+	logging ifTrue: [ log write: owner slot: 1 ].
 	^ self answer: result numArgs: count
 ]
 

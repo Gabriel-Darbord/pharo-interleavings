@@ -125,6 +125,32 @@ InterleavingExplorerTest >> testNothingToSwitch [
 	self assert: report isComplete
 ]
 
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testProcessOfHigherPriorityIsNotLost [
+	"The active process lowers its own priority, so another one is more important when it is interrupted. That one is then interrupted too, with nobody else of its priority, and goes on itself"
+
+	| report |
+	report := InterleavingExplorer new
+		          maxSwitches: 2;
+		          randomSchedules: 0;
+		          check: [
+				          | priority turn done |
+				          priority := Process slotNamed: #priority.
+				          turn := Semaphore new.
+				          done := Semaphore new.
+				          [
+					          4 timesRepeat: [ [ turn wait ] value ].
+					          done signal ] forkAt: Processor activePriority + 10.
+				          2 timesRepeat: [ [ done signal ] fork ].
+				          priority write: Processor activePriority + 10 to: Processor activeProcess.
+				          4 timesRepeat: [ turn signal ].
+				          priority write: Processor activePriority - 10 to: Processor activeProcess.
+				          done signal.
+				          4 timesRepeat: [ done wait ].
+				          true ].
+	self assert: report failure printString equals: 'nil'
+]
+
 { #category : 'tests' }
 InterleavingExplorerTest >> testRaceIsFoundWithoutAnySwitch [
 	"The two processes run one after the other, but nothing says that they must"

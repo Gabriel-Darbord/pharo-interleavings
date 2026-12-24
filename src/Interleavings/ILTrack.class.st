@@ -44,6 +44,13 @@ ILTrack >> hasEnded [
 ]
 
 { #category : 'testing' }
+ILTrack >> hasMovedFrom: anArray [
+	"Whether my process does not wait any more where it did. It may wait somewhere else already"
+
+	^ self isWaiting not or: [ (process instVarAt: 2) ~~ anArray first or: [ (process instVarAt: 4) ~~ anArray last ] ]
+]
+
+{ #category : 'testing' }
 ILTrack >> isLeft [
 	"Whether my process has begun and not ended. This is asked when nothing goes on any more"
 
@@ -86,4 +93,13 @@ ILTrack >> newChildLabel [
 { #category : 'accessing' }
 ILTrack >> process [
 	^ process
+]
+
+{ #category : 'accessing' }
+ILTrack >> stand [
+	"The context where my process waits, and the semaphore"
+
+	^ {
+		  (process instVarAt: 2).
+		  (process instVarAt: 4) }
 ]

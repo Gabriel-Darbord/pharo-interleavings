@@ -14,13 +14,13 @@ ILRunTest >> assertAsInPharo: aBlock [
 	"The answer has to be a number, a boolean, a symbol or nil: the run puts back what it wrote in anything else"
 
 	| run |
-	run := self run: aBlock.
+	run := self runOf: aBlock.
 	self assert: run failure printString equals: 'nil'.
 	self assert: run result equals: aBlock value
 ]
 
 { #category : 'helpers' }
-ILRunTest >> run: aBlock [
+ILRunTest >> runOf: aBlock [
 	| run |
 	run := ILRun library: ILLibrary new strategy: ILStrategy new.
 	run run: aBlock.
@@ -29,42 +29,49 @@ ILRunTest >> run: aBlock [
 
 { #category : 'tests' }
 ILRunTest >> testArithmetic [
+
 	self
 		assertAsInPharo: [ 3 + 4 ];
-		assertAsInPharo: [ SmallInteger maxVal + 1 ];
+		assertAsInPharo: [ SmallInteger maxVal + 1 > SmallInteger maxVal ];
 		assertAsInPharo: [ 100 factorial \\ 1000000007 ];
 		assertAsInPharo: [ (2.5 raisedTo: 7) + 4.5e10 sqrt ];
-		assertAsInPharo: [ 10 // 3 + (10 \\ 3) + (7 bitShift: 3) - (1/2) ]
+		assertAsInPharo: [ 10 // 3 + (10 \\ 3) + (7 bitShift: 3) - (1 / 2) * 2 ]
 ]
 
 { #category : 'tests - failures' }
 ILRunTest >> testAssertionIsAFailure [
-	self assert: (self run: [ self assert: 3 equals: 4 ]) failure kind equals: #assertion
+	self assert: (self runOf: [ self assert: 3 equals: 4 ]) failure kind equals: #assertion
 ]
 
 { #category : 'tests' }
 ILRunTest >> testClockStartsAtTheSameTime [
-	self assert: (self run: [ DateAndTime now asUTC year ]) result equals: 2000
+	self assert: (self runOf: [ DateAndTime now asUTC year ]) result equals: 2000
 ]
 
 { #category : 'tests' }
 ILRunTest >> testCollections [
+
 	self
 		assertAsInPharo: [ ((1 to: 10) inject: 0 into: [ :a :b | a + b ]) + (#( 3 1 2 ) sorted at: 2) ];
 		assertAsInPharo: [ (Set withAll: 'hello world') size ];
-		assertAsInPharo: [ ('one two three' substrings collect: [ :each | each reversed ]) last asSymbol ];
-		assertAsInPharo: [ | dictionary | dictionary := Dictionary new. #( a b a ) do: [ :each | dictionary at: each update: [ :count | count + 1 ] initial: 1 ]. dictionary at: #a ]
+		assertAsInPharo: [ ('one two three' substrings collect: [ :each | each reversed ]) last = 'eerht' ];
+		assertAsInPharo: [
+				| dictionary |
+				dictionary := Dictionary new.
+				#( a b a ) do: [ :each | dictionary at: each update: [ :count | count + 1 ] initial: 1 ].
+				dictionary at: #a ]
 ]
 
 { #category : 'tests' }
 ILRunTest >> testCompiling [
-	self assertAsInPharo: [ (OCParser parseExpression: '3 + 4 foo: 5') allNodes size ]
+
+	self assertAsInPharo: [ (OCParser parseExpression: '3 + 4 foo: 5') allChildren size ]
 ]
 
 { #category : 'tests - failures' }
 ILRunTest >> testDeadlock [
 	| failure |
-	failure := (self run: [
+	failure := (self runOf: [
 		            | mutex |
 		            mutex := Mutex new.
 		            [ mutex critical: [ Semaphore new wait ] ] fork.
@@ -78,13 +85,13 @@ ILRunTest >> testDeadlock [
 { #category : 'tests' }
 ILRunTest >> testDelayMovesTheClock [
 	| run |
-	run := self run: [ | start | start := Time microsecondClockValue. (Delay forSeconds: 3000) wait. Time microsecondClockValue - start ].
+	run := self runOf: [ | start | start := Time microsecondClockValue. (Delay forSeconds: 3000) wait. Time microsecondClockValue - start ].
 	self assert: run result equals: 3000 * 1000000
 ]
 
 { #category : 'tests - failures' }
 ILRunTest >> testEndlessLoop [
-	self assert: (self run: [ [ true ] whileTrue ]) failure kind equals: #endless
+	self assert: (self runOf: [ [ true ] whileTrue ]) failure kind equals: #endless
 ]
 
 { #category : 'tests' }
@@ -99,7 +106,7 @@ ILRunTest >> testEnsure [
 { #category : 'tests - failures' }
 ILRunTest >> testErrorInAnotherProcessIsAFailure [
 	| failure |
-	failure := (self run: [ [ 1 / 0 ] fork. Processor yield ]) failure.
+	failure := (self runOf: [ [ 1 / 0 ] fork. Processor yield ]) failure.
 	self assert: failure kind equals: #error.
 	self assert: failure processName equals: 'process 1'
 ]
@@ -107,7 +114,7 @@ ILRunTest >> testErrorInAnotherProcessIsAFailure [
 { #category : 'tests - failures' }
 ILRunTest >> testErrorIsAFailure [
 	| failure |
-	failure := (self run: [ 1 / 0 ]) failure.
+	failure := (self runOf: [ 1 / 0 ]) failure.
 	self assert: failure kind equals: #error.
 	self assert: (failure text includesSubstring: 'ZeroDivide')
 ]
@@ -136,7 +143,7 @@ ILRunTest >> testExceptions [
 
 { #category : 'tests - failures' }
 ILRunTest >> testFalseIsAFailure [
-	self assert: (self run: [ 3 = 4 ]) failure kind equals: #assertion
+	self assert: (self runOf: [ 3 = 4 ]) failure kind equals: #assertion
 ]
 
 { #category : 'tests' }
@@ -153,9 +160,17 @@ ILRunTest >> testFork [
 
 { #category : 'tests' }
 ILRunTest >> testIdentityHashesAreTheSameInEachRun [
-	| block |
-	block := [ | object | object := Object new. object identityHash ].
-	self assert: (self run: block) result equals: (self run: block) result
+	"Also the hash of an object that the library itself has to look up"
+
+	{
+		[ Object new identityHash ].
+		[
+			| object |
+			object := OrderedCollection new.
+			object add: 3.
+			object identityHash ].
+		[ Object new copy identityHash + { 1 } identityHash + Semaphore new identityHash ] } do: [ :each |
+		self assert: (self runOf: each) result equals: (self runOf: each) result ]
 ]
 
 { #category : 'tests - failures' }
@@ -163,10 +178,14 @@ ILRunTest >> testLimits [
 	"Each message names the method that leaves what the library controls"
 
 	{
-		([ FileLocator temp exists ] -> 'FilePlugin').
-		([ Smalltalk vm interpreterSourceVersion. Smalltalk garbageCollect ] -> 'garbageCollect').
-		([ Processor activeProcess priority. BitBlt toForm: (Form extent: 1 @ 1). (Form extent: 1 @ 1) fillBlack ] -> 'BitBlt') } do: [ :each |
-		self should: [ self run: each key ] raise: InterleavingLimit whoseDescriptionIncludes: each value description: each value ]
+		([ FileLocator temp exists ] -> 'FileAttributesPlugin').
+		([ (ExternalAddress new fromInteger: 4096) integerAt: 1 size: 4 signed: true ] -> 'primitiveFFIIntegerAt').
+		([ (Form extent: 1 @ 1) fillBlack ] -> 'BitBlt') } do: [ :each |
+			self
+				should: [ self runOf: each key ]
+				raise: InterleavingLimit
+				whoseDescriptionIncludes: each value
+				description: each value ]
 ]
 
 { #category : 'tests' }
@@ -193,11 +212,33 @@ ILRunTest >> testMutex [
 ]
 
 { #category : 'tests' }
+ILRunTest >> testNumbersInByteArraysArePutBack [
+
+	| bytes doubles |
+	bytes := ByteArray new: 24.
+	doubles := Float64Array with: 1.0 with: 2.0.
+	self
+		assert: (self runOf: [
+					 bytes int32AtOffset: 4 put: -5.
+					 bytes float64AtOffset: 8 put: 0.5.
+					 bytes pointerAtOffset: 16 put: (ExternalAddress new fromInteger: 4096).
+					 doubles at64Bits: 8 put: 7.0.
+					 {
+						 (bytes int32AtOffset: 4).
+						 (bytes float64AtOffset: 8).
+						 (bytes pointerAtOffset: 16) asInteger.
+						 (doubles at: 2) } ]) result
+		equals: { -5. 0.5. 4096. 7.0 }.
+	self assert: bytes equals: (ByteArray new: 24).
+	self assert: doubles asArray equals: #( 1.0 2.0 )
+]
+
+{ #category : 'tests' }
 ILRunTest >> testObjectsArePutBack [
 	| collection x |
 	collection := OrderedCollection with: 1.
 	x := 3.
-	self assert: (self run: [ collection add: 5; removeFirst. x := 8. collection first + x ]) result equals: 13.
+	self assert: (self runOf: [ collection add: 5; removeFirst. x := 8. collection first + x ]) result equals: 13.
 	self assert: collection asArray equals: #( 1 ).
 	self assert: x equals: 3
 ]
@@ -206,7 +247,7 @@ ILRunTest >> testObjectsArePutBack [
 ILRunTest >> testOutsideProcessIsALimit [
 	| process |
 	process := [  ] newProcess.
-	self should: [ self run: [ process resume ] ] raise: InterleavingLimit
+	self should: [ self runOf: [ process resume ] ] raise: InterleavingLimit
 ]
 
 { #category : 'tests' }
@@ -234,7 +275,7 @@ ILRunTest >> testPriorities [
 { #category : 'tests - failures' }
 ILRunTest >> testProcessLeftBehind [
 	| failure run |
-	failure := (self run: [ [ Semaphore new wait ] fork ]) failure.
+	failure := (self runOf: [ [ Semaphore new wait ] fork ]) failure.
 	self assert: failure kind equals: #leftBehind.
 	run := ILRun library: ILLibrary new strategy: ILStrategy new.
 	run
@@ -245,15 +286,16 @@ ILRunTest >> testProcessLeftBehind [
 
 { #category : 'tests' }
 ILRunTest >> testProcessLocalVariables [
+
 	self assertAsInPharo: [
-		| x |
-		x := CurrentExecutionEnvironment value isNil.
-		x ]
+			| x |
+			x := CurrentExecutionEnvironment value isNotNil.
+			x ]
 ]
 
 { #category : 'tests - failures' }
 ILRunTest >> testProcessNeverStartedIsNotLeftBehind [
-	self deny: (self run: [ [ 3 ] newProcess ]) hasFailed
+	self deny: (self runOf: [ [ 3 ] newProcess ]) hasFailed
 ]
 
 { #category : 'tests' }
@@ -301,7 +343,7 @@ ILRunTest >> testTimeouts [
 		assertAsInPharo: [ Semaphore new waitTimeoutMilliseconds: 5 ];
 		assertAsInPharo: [ [ (Delay forSeconds: 3) wait ] valueWithin: 5 milliSeconds onTimeout: [ 7 ] ];
 		assertAsInPharo: [ [ 6 ] valueWithin: 3 seconds onTimeout: [ 7 ] ].
-	self deny: (self run: [ | done | done := Semaphore new. [ (Delay forMilliseconds: 20) wait. done signal ] fork. done waitTimeoutMilliseconds: 50 ]) result
+	self deny: (self runOf: [ | done | done := Semaphore new. [ (Delay forMilliseconds: 20) wait. done signal ] fork. done waitTimeoutMilliseconds: 50 ]) result
 ]
 
 { #category : 'tests' }
