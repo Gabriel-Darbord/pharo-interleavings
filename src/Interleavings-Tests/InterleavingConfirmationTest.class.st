@@ -19,6 +19,13 @@ InterleavingConfirmationTest >> assertConfirmed: aBlock kind: aSymbol [
 	self assert: confirmation failure kind equals: aSymbol
 ]
 
+{ #category : 'accessing' }
+InterleavingConfirmationTest >> defaultTimeLimit [
+	"Real processes take their time, most of all those that never end"
+
+	^ 1 minute
+]
+
 { #category : 'tests' }
 InterleavingConfirmationTest >> testAssertion [
 	self
