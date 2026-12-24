@@ -19,7 +19,9 @@ What to do:
   the code sends to its C library.
 - When a plugin only computes something, allow it:
   `InterleavingExplorer new allowModule: 'MyPlugin'`. Each call is then one step.
-  What it does outside of the image happens in each run, and is not put back.
+  What it writes in the receiver and the arguments of the call is put back, also
+  in the strings and arrays of numbers that they hold. What it writes in other
+  objects, or does outside of the image, happens in each run and stays.
 
 ## Time
 
@@ -46,11 +48,28 @@ was made before the test goes on from the same place in each run.
   between two runs, which are short. A test that never ends stops them for longer,
   until `maxSteps:` is reached.
 
+## Tests that would freeze Pharo
+
+Some mistakes can make the virtual machine itself go round for ever:
+
+- A process is resumed while it is in a list already. The virtual machine puts it
+  into a list once more. Other processes of the list can then be lost, or the
+  list becomes a circle.
+- Two processes terminate a third one at the same time. The contexts of the third
+  one can then become a circle.
+
+A run does what the virtual machine does. The report then names the processes
+that were lost, or says that Pharo would freeze.
+
 ## What a run changes
 
 Everything a run writes in the image is put back when it is over, also in class
-variables. So objects that the run made are empty afterwards. Print or compare
-them inside of the block, and answer a number, a boolean or a symbol that exists.
+variables, and also whether an object is read-only or pinned in memory. The only
+exception is a module that you allowed, when it writes
+[somewhere else](#a-test-that-leaves-the-image).
+
+So objects that the run made are empty afterwards. Print or compare them inside
+of the block, and answer a number, a boolean or a symbol that exists.
 
 Two things are different: `report debug` puts the objects back when the debugger
 is closed, and [`report confirm`](reports.md#confirm-it-with-real-processes)

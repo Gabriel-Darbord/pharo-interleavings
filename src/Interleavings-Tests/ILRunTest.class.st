@@ -28,6 +28,45 @@ ILRunTest >> runOf: aBlock [
 ]
 
 { #category : 'tests' }
+ILRunTest >> testActiveProcessHasNoContext [
+	"The virtual machine keeps the context of a process only while another one runs"
+
+	self
+		assertAsInPharo: [ Processor activeProcess suspendedContext isNil ];
+		assertAsInPharo: [
+				[ Processor activeProcess resume ]
+					on: PrimitiveFailed
+					do: [ :error | error selector ] ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testAnswersThatAreMissing [
+	"Pharo can take values from the stack of a process it terminates. The process then goes on without some of its variables"
+
+	#( 1 2 3 ) do: [ :count |
+			| run |
+			run := self runOf: [
+					       | semaphore process isOver |
+					       isOver := false.
+					       semaphore := Semaphore new.
+					       process := [
+						                  | x y |
+						                  x := y := 3.
+						                  semaphore wait.
+						                  {
+							                  x.
+							                  y } printString.
+						                  isOver := true ] fork.
+					       Processor yield.
+					       count timesRepeat: [ process suspendedContext pop ].
+					       semaphore signal.
+					       Processor yield.
+					       isOver ].
+			self assert: run failure isNil.
+			self assert: run result ]
+]
+
+{ #category : 'tests' }
 ILRunTest >> testArithmetic [
 
 	self
@@ -41,6 +80,41 @@ ILRunTest >> testArithmetic [
 { #category : 'tests - failures' }
 ILRunTest >> testAssertionIsAFailure [
 	self assert: (self runOf: [ self assert: 3 equals: 4 ]) failure kind equals: #assertion
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testCircleOfContexts [
+	"The return looks for the method the block was written in, and goes round for ever"
+
+	| failure |
+	failure := (self runOf: [
+			            [ :each |
+				            [
+					            thisContext sender privSender: thisContext.
+					            ^ 3 ] value ] value: 1 ]) failure.
+	self assert: failure kind equals: #endless.
+	self assert: (failure text includesSubstring: 'Pharo would freeze')
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testCircleOfProcesses [
+	"The second process is not in the list, which goes round for ever while the virtual machine looks for it"
+
+	| failure |
+	failure := (self runOf: [
+			            | first second third |
+			            first := [ ] newProcess.
+			            second := [ ] newProcess.
+			            third := [ ] newProcess.
+			            first resume.
+			            second resume.
+			            first resume.
+			            Processor yield.
+			            third resume.
+			            third resume.
+			            second suspend ]) failure.
+	self assert: failure kind equals: #endless.
+	self assert: (failure text includesSubstring: 'Pharo would freeze')
 ]
 
 { #category : 'tests' }
@@ -147,6 +221,19 @@ ILRunTest >> testFalseIsAFailure [
 ]
 
 { #category : 'tests' }
+ILRunTest >> testFlagsArePutBack [
+
+	| object |
+	object := 'Hello' copy.
+	self assert: (self runOf: [
+				 object beReadOnlyObject.
+				 object pinInMemory.
+				 object isReadOnlyObject and: [ object isPinnedInMemory ] ]) result.
+	self deny: object isReadOnlyObject.
+	self deny: object isPinnedInMemory
+]
+
+{ #category : 'tests' }
 ILRunTest >> testFork [
 	self assertAsInPharo: [
 		| x done |
@@ -193,7 +280,10 @@ ILRunTest >> testLimits [
 	{
 		([ FileLocator temp exists ] -> 'FileAttributesPlugin').
 		([ (ExternalAddress new fromInteger: 4096) integerAt: 1 size: 4 signed: true ] -> 'primitiveFFIIntegerAt').
-		([ (Form extent: 1 @ 1) fillBlack ] -> 'BitBlt') } do: [ :each |
+		([ (Form extent: 1 @ 1) fillBlack ] -> 'BitBlt').
+		([ Smalltalk vm parameterAt: 25 put: 1 ] -> 'parameterAt:put:').
+		([ [ thisContext privSender: thisContext ] value ] -> '] in ILRunTest>>#testLimits returns to a method that is over') } do: [
+			:each |
 			self
 				should: [ self runOf: each key ]
 				raise: InterleavingLimit
@@ -326,6 +416,26 @@ ILRunTest >> testProcessNeverStartedIsNotLeftBehind [
 	self deny: (self runOf: [ [ 3 ] newProcess ]) hasFailed
 ]
 
+{ #category : 'tests - failures' }
+ILRunTest >> testResumedTwice [
+	"The virtual machine puts the first process into the list once more, behind the second one, which is lost. In Pharo it would stay so, therefore the test does not compare"
+
+	| run |
+	run := self runOf: [
+			       | first second x |
+			       x := 0.
+			       first := [ x := x + 1 ] newProcess.
+			       second := [ x := x + 10 ] newProcess.
+			       first resume.
+			       second resume.
+			       first resume.
+			       Processor yield.
+			       x ].
+	self assert: run result equals: 1.
+	self assert: run failure kind equals: #leftBehind.
+	self assert: (run failure text includesSubstring: 'process 2 was lost by the virtual machine')
+]
+
 { #category : 'tests' }
 ILRunTest >> testReturnFromBlock [
 	self assertAsInPharo: [ (#( 1 2 3 ) detect: [ :each | each > 1 ]) + (#( 1 2 3 ) indexOf: 3) ]
@@ -338,6 +448,21 @@ ILRunTest >> testSharedQueue [
 		queue := SharedQueue new.
 		[ 1 to: 5 do: [ :each | queue nextPut: each ] ] fork.
 		(1 to: 5) inject: 0 into: [ :sum :each | sum * 2 + queue next ] ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testStringsArePutBack [
+	"A plugin of the virtual machine writes in them"
+
+	| string text |
+	string := 'Hello' copy.
+	text := Array with: 'World' copy.
+	self assert: (self runOf: [
+				 string translateToLowercase.
+				 text first translateToLowercase.
+				 string = 'hello' and: [ text first = 'world' ] ]) result.
+	self assert: string equals: 'Hello'.
+	self assert: text equals: #( 'World' )
 ]
 
 { #category : 'tests' }

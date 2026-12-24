@@ -83,9 +83,12 @@ ILRun >> describeActiveOn: aStream [
 
 { #category : 'concluding' }
 ILRun >> endlessFailure [
+
 	^ self
 		  failure: #endless
-		  text: ('The run did not end after {1} steps' format: { alarm })
+		  text: (machine isFrozen
+				   ifTrue: [ 'The run does not end. The virtual machine follows a circle of contexts or of processes, so Pharo would freeze' ]
+				   ifFalse: [ 'The run did not end after {1} steps' format: { alarm } ])
 		  processes: (self leftProcesses reject: [ :each | each == scheduler active ])
 ]
 
@@ -126,8 +129,8 @@ ILRun >> failure: aSymbol text: aString processes: processes [
 
 { #category : 'concluding' }
 ILRun >> failureOf: anException [
-	failingContext := (InterleavingFailure causeOf: anException) signalerContext.
-	[ failingContext isNotNil and: [ ILFrame isSystem: failingContext ] ] whileTrue: [ failingContext := failingContext sender ].
+
+	failingContext := ILFrame outsideOfSystem: (InterleavingFailure causeOf: anException) signalerContext.
 	^ InterleavingFailure ofException: anException process: scheduler active name
 ]
 
@@ -152,6 +155,13 @@ ILRun >> initialize [
 	super initialize.
 	alarm := 100000.
 	allowsLeftBehind := false
+]
+
+{ #category : 'testing' }
+ILRun >> isFrozen [
+	"Whether real processes would stop all of Pharo at the end of this run"
+
+	^ machine isFrozen
 ]
 
 { #category : 'concluding' }

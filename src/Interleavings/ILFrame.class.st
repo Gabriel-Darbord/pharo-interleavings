@@ -20,6 +20,25 @@ Class {
 	#tag : 'Report'
 }
 
+{ #category : 'senders' }
+ILFrame class >> contextsFrom: aContext do: aBlock [
+	"aContext and its senders. They can form a circle, for example when two processes terminate a third one at the same time. Some of them then come more than once. Answer whether they do"
+
+	| each marked count limit |
+	each := aContext.
+	count := 0.
+	limit := 1.
+	[ each isNil or: [ each == marked ] ] whileFalse: [
+			aBlock value: each.
+			count = limit ifTrue: [
+					marked := each.
+					limit := limit * 2.
+					count := 0 ].
+			count := count + 1.
+			each := each sender ].
+	^ each isNotNil
+]
+
 { #category : 'instance creation' }
 ILFrame class >> framesOf: aContext [
 	"The place where aContext stands. When this is in the code of Pharo itself, the first of its senders that is not comes next"
@@ -27,10 +46,16 @@ ILFrame class >> framesOf: aContext [
 	| frames caller |
 	aContext ifNil: [ ^ #(  ) ].
 	frames := OrderedCollection with: (self on: aContext).
-	caller := aContext.
-	[ caller isNotNil and: [ self isSystem: caller ] ] whileTrue: [ caller := caller sender ].
+	caller := self outsideOfSystem: aContext.
 	(caller isNil or: [ caller == aContext ]) ifFalse: [ frames add: (self on: caller) ].
 	^ frames
+]
+
+{ #category : 'senders' }
+ILFrame class >> isCircle: aContext [
+	"Whether following the senders of aContext never ends"
+
+	^ self contextsFrom: aContext do: [ :each | each ]
 ]
 
 { #category : 'testing' }
@@ -53,6 +78,14 @@ ILFrame class >> on: aContext [
 	^ self new
 		  setContext: aContext;
 		  yourself
+]
+
+{ #category : 'senders' }
+ILFrame class >> outsideOfSystem: aContext [
+	"aContext, or the first of its senders that is not in the code of Pharo itself. Answer nil when there is none"
+
+	self contextsFrom: aContext do: [ :each | (self isSystem: each) ifFalse: [ ^ each ] ].
+	^ nil
 ]
 
 { #category : 'printing' }

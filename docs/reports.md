@@ -116,3 +116,8 @@ Several tries can be needed, because Pharo can also switch at other places.
   refused.
 - Other processes of the image take part. So a deadlock that they would
   resolve is not confirmed.
+- A test that breaks the lists of processes, or that would freeze Pharo, is
+  refused. See [the limits](limits.md#tests-that-would-freeze-pharo).
+- A gate adds a context to the process that waits at it. When another process
+  looks at these contexts, for example with `isTerminated` or `terminate`, it can
+  see something else than in the simulation. Such a failure may not be confirmed.

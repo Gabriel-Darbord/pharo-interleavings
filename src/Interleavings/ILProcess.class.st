@@ -371,13 +371,11 @@ ILProcess >> setProcess: aProcess id: anInteger index: anIndex [
 ILProcess >> standAt: aContext [
 	"A number for the place in the code and the values of its variables"
 
-	| stand context |
+	| stand |
 	stand := 0.
-	context := aContext.
-	[ context isNil ] whileFalse: [
-			stand := self class mix: stand with: context pc asInteger.
-			1 to: context stackPtr do: [ :each | stand := self class mix: stand with: (context at: each) identityHash ].
-			context := context sender ].
+	ILFrame contextsFrom: aContext do: [ :context |
+			stand := self class mix: stand with: (context pc ifNil: [ 0 ]).
+			1 to: context stackPtr do: [ :each | stand := self class mix: stand with: (context at: each) identityHash ] ].
 	^ stand
 ]
 

@@ -33,12 +33,15 @@ ILWait >> describeOn: aStream [
 ILWait >> findLock [
 	"The outermost object of Pharo that made the process wait, such as the monitor around the semaphore"
 
-	| context |
-	context := process context.
-	[ context isNotNil and: [ ILFrame isSystem: context ] ] whileTrue: [
-		({ Semaphore. Mutex. Monitor. SharedQueue. AtomicSharedQueue. Delay } anySatisfy: [ :each | context receiver isKindOf: each ]) ifTrue: [
-			lock := context receiver ].
-		context := context sender ]
+	ILFrame contextsFrom: process context do: [ :context |
+			(ILFrame isSystem: context) ifFalse: [ ^ self ].
+			({
+				 Semaphore.
+				 Mutex.
+				 Monitor.
+				 SharedQueue.
+				 AtomicSharedQueue.
+				 Delay } anySatisfy: [ :each | context receiver isKindOf: each ]) ifTrue: [ lock := context receiver ] ]
 ]
 
 { #category : 'accessing' }
@@ -66,13 +69,17 @@ ILWait >> setProcess: anILProcess run: anILRun [
 
 { #category : 'printing' }
 ILWait >> state [
+
 	| waited |
 	process waitsFor ifNil: [ ^ ' is suspended' ].
-	process isReady ifTrue: [ ^ ' waits for its turn' ].
+	process isReady ifTrue: [
+			^ (run scheduler readyProcesses includes: process)
+				  ifTrue: [ ' waits for its turn' ]
+				  ifFalse: [ ' was lost by the virtual machine, because the test resumed a process that was in a list already' ] ].
 	self holder ifNotNil: [ :holder |
-		^ holder == process
-			  ifTrue: [ ' waits for a mutex that it holds itself' ]
-			  ifFalse: [ ' waits for a mutex that {1} holds' format: { holder name } ] ].
+			^ holder == process
+				  ifTrue: [ ' waits for a mutex that it holds itself' ]
+				  ifFalse: [ ' waits for a mutex that {1} holds' format: { holder name } ] ].
 	waited := (lock ifNil: [ process waitsFor ]) class name.
 	^ ' waits for {1} {2}' format: {
 			  (waited first isVowel

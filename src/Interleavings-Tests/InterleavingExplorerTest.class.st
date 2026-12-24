@@ -168,6 +168,42 @@ InterleavingExplorerTest >> testProcessOfHigherPriorityIsNotLost [
 ]
 
 { #category : 'tests' }
+InterleavingExplorerTest >> testProcessResumedByTwoOthers [
+	"The virtual machine puts it into a list twice, and the list can go round. The check has to end nevertheless"
+
+	| report |
+	report := InterleavingExplorer new
+		          maxSteps: 20000;
+		          timeLimit: 2 seconds;
+		          check: [
+				          | process |
+				          process := [ ] newProcess.
+				          {
+					          [ process resume ].
+					          [ process resume ] } inParallel ].
+	self assert: report hasFailed
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testProcessTerminatedByTwoOthers [
+	"Its contexts can then go round in a circle, also when the report tells where each process stands"
+
+	| report |
+	report := InterleavingExplorer new
+		          maxSteps: 20000;
+		          timeLimit: 2 seconds;
+		          check: [
+				          | process |
+				          process := [ Semaphore new wait ] fork.
+				          Processor yield.
+				          {
+					          [ process terminate ].
+					          [ process terminate ] } inParallel ].
+	self assert: (report failure text includesSubstring: 'computation has been terminated').
+	self assert: report replay text equals: report failure text
+]
+
+{ #category : 'tests' }
 InterleavingExplorerTest >> testRaceIsFoundWithoutAnySwitch [
 	"The two processes run one after the other, but nothing says that they must"
 
@@ -269,6 +305,26 @@ InterleavingExplorerTest >> testStoryWhereAllWaitForTheTime [
 	self assert: report hasFailed.
 	self assert: (report story printString includesSubstring: 'A delay is over').
 	self deny: (report story printString includesSubstring: 'of a DelaySemaphoreScheduler')
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testStringOfATestIsPutBack [
+	"A plugin writes in the string. The next schedule has to find it as it was"
+
+	| string report |
+	string := 'Hello' copy.
+	report := InterleavingExplorer new check: [
+			          | isRight done |
+			          isRight := string first = $H.
+			          done := Semaphore new.
+			          {
+				          [ done signal ].
+				          [ done wait ] } inParallel.
+			          string translateToLowercase.
+			          isRight ].
+	self assert: report failure isNil.
+	self assert: report schedules > 1.
+	self assert: string equals: 'Hello'
 ]
 
 { #category : 'tests' }

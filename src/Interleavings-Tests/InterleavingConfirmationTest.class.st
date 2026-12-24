@@ -166,6 +166,38 @@ InterleavingConfirmationTest >> testProcessLeftBehind [
 ]
 
 { #category : 'tests' }
+InterleavingConfirmationTest >> testProcessResumedTwice [
+	"Real processes are not tried: a broken list of processes would stay in Pharo"
+
+	| confirmation |
+	confirmation := (InterleavingExplorer new check: [
+			                 | first second |
+			                 first := [ ] newProcess.
+			                 second := [ ] newProcess.
+			                 first resume.
+			                 second resume.
+			                 first resume.
+			                 Processor yield ]) confirm.
+	self deny: confirmation isConfirmed.
+	self assert: confirmation tries equals: 0.
+	self assert: (confirmation printString includesSubstring: 'in a list already')
+]
+
+{ #category : 'tests' }
+InterleavingConfirmationTest >> testTerminatedByTwoOthers [
+
+	self
+		assertConfirmed: [
+				| process |
+				process := [ Semaphore new wait ] fork.
+				Processor yield.
+				{
+					[ process terminate ].
+					[ process terminate ] } inParallel ]
+		kind: #error
+]
+
+{ #category : 'tests' }
 InterleavingConfirmationTest >> testTermination [
 	| account report |
 	report := InterleavingExplorer new

@@ -50,13 +50,16 @@ ILDebugging >> open [
 
 	| process |
 	process := self stop.
+	(ILFrame isCircle: process suspendedContext) ifTrue: [
+			self undo.
+			InterleavingLimit signal: 'The senders of the process form a circle, and the debugger of Pharo would follow it for ever' ].
 	(OupsDebugRequest newForContext: process suspendedContext)
 		process: process;
 		label: 'Just before the test fails';
 		submit.
 	[
-	[ process isTerminated ] whileFalse: [ (Delay forMilliseconds: 500) wait ].
-	self undo ] forkAt: Processor userBackgroundPriority named: 'Interleavings: put back what a debugged test wrote'
+		[ process isTerminated ] whileFalse: [ (Delay forMilliseconds: 500) wait ].
+		self undo ] forkAt: Processor userBackgroundPriority named: 'Interleavings: put back what a debugged test wrote'
 ]
 
 { #category : 'running' }
@@ -69,8 +72,11 @@ ILDebugging >> stop [
 		watch;
 		run: block.
 	first hasFailed ifFalse: [ InterleavingMismatch signal: 'The test does not fail with this schedule' ].
+	first isFrozen ifTrue: [
+		InterleavingLimit signal: 'Pharo would freeze at the next step, because the virtual machine follows a circle for ever' ].
 	(first failure kind = #assertion and: [ schedule isEmpty not ]) ifTrue: [
-		(self stopWhen: [ :machine | machine stopWhen: schedule switches last process goesOnAfter: schedule size ]) ifNotNil: [ :process | ^ process ] ].
+			(self stopWhen: [ :machine | machine stopWhen: schedule switches last process goesOnAfter: schedule size ]) ifNotNil: [
+				:process | ^ process ] ].
 	point := self findPoint: first.
 	^ self stopWhen: [ :machine | machine stopAt: point ]
 ]

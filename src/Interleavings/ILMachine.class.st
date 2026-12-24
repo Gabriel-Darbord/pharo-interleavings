@@ -33,7 +33,8 @@ Class {
 		'error',
 		'exhausted',
 		'callers',
-		'depth'
+		'depth',
+		'circular'
 	],
 	#classVars : [
 		'PrimitiveHandlers'
@@ -56,6 +57,16 @@ ILMachine class >> handlerForPrimitive: index [
 	(index between: 256 and: 263) ifTrue: [ ^ #primitiveQuick: ].
 	(index between: 541 and: 559) ifTrue: [ ^ #primitivePure: ].
 	^ (PrimitiveHandlers ifNil: [ PrimitiveHandlers := self newPrimitiveHandlers ]) at: index ifAbsent: [ #primitiveOutside: ]
+]
+
+{ #category : 'primitives' }
+ILMachine class >> isReader: aFunction of: aModule [
+	"The functions that only read what they are given, and answer something new"
+
+	aModule asString = 'LargeIntegers' ifTrue: [ ^ true ].
+	^ #( #primitiveCompareString #primitiveFindFirstInString #primitiveFindSubstring #primitiveIndexOfAsciiInString
+	     #primitiveStringHash #primitiveGetenv #primitiveGetEnvironmentAsByteArray #primitiveVMVersion #primitiveImageFormatVersion
+	     #primitiveInterpreterSourceVersion ) includes: aFunction
 ]
 
 { #category : 'primitives' }
@@ -84,10 +95,8 @@ ILMachine class >> primitiveGroups [
 	"Primitives 1 to 59 are arithmetic. The others are named in the initialization of the virtual machine"
 
 	^ {
-		  (#primitivePure: -> ((1 to: 59) asArray
-		    ,
-		    #( 62 68 76 79 110 111 112 130 131 142 149 159 163 164 169 170 171 175 176 180 181 183 184 195 196 197 210 211 212 214 215
-		       254 ))).
+		  (#primitivePure:
+		   -> ((1 to: 59) asArray , #( 62 68 76 79 110 111 112 130 131 142 149 159 169 170 171 175 176 180 181 210 211 212 214 215 ))).
 		  (#primitiveNew: -> #( 70 71 )).
 		  (#primitiveCopy: -> #( 148 )).
 		  (#primitiveFails: -> #( 19 172 185 186 187 198 199 )).
@@ -98,6 +107,8 @@ ILMachine class >> primitiveGroups [
 		  (#primitiveReadSlot: -> #( 73 173 )).
 		  (#primitiveWriteSlot: -> #( 74 174 )).
 		  (#primitiveReadAll: -> #( 132 156 158 168 )).
+		  (#primitiveReadFlag: -> #( 163 183 )).
+		  (#primitiveFlag: -> #( 164 184 )).
 		  (#primitiveIdentityHash: -> #( 75 )).
 		  (#primitiveReplace: -> #( 105 )).
 		  (#primitiveFill: -> #( 145 )).
@@ -113,8 +124,10 @@ ILMachine class >> primitiveGroups [
 		  (#primitiveResume: -> #( 87 )).
 		  (#primitiveSuspend: -> #( 88 )).
 		  (#primitiveYield: -> #( 167 )).
+		  (#primitiveSenders: -> #( 195 196 197 )).
 		  (#primitiveClock: -> #( 135 240 241 )).
-		  (#primitiveTimer: -> #( 136 242 )) }
+		  (#primitiveTimer: -> #( 136 242 )).
+		  (#primitiveParameter: -> #( 254 )) }
 ]
 
 { #category : 'primitives' }
@@ -241,11 +254,12 @@ ILMachine >> compiledCode [
 
 { #category : 'sending' }
 ILMachine >> completeStackOf: aContext [
-	"When Pharo terminates a process that waits in critical:, it may let it go on after the ensure: there, although nothing answered. The bytecode that drops the answer then drops the last temporary variable. The virtual machine still finds it in memory, but a context forgets what is above its stack. An answer to drop has the same effect"
+	"When Pharo terminates a process that waits in critical:, it may let it go on after the ensure: there, although nothing answered. The bytecode that drops the answer then drops the last temporary variable. Each other process that terminates it too can do this once more. The virtual machine still finds the variables in memory, but a context forgets what is above its stack. An answer to drop has the same effect"
 
 	| place |
 	place := aContext pc ifNil: [ ^ self ].
-	((code selectors at: place) == #pop: and: [ aContext stackPtr = aContext method numTemps ]) ifTrue: [ aContext push: nil ]
+	(code selectors at: place) == #pop: ifFalse: [ ^ self ].
+	[ aContext stackPtr <= aContext method numTemps ] whileTrue: [ aContext push: nil ]
 ]
 
 { #category : 'accessing' }
@@ -315,6 +329,14 @@ ILMachine >> error [
 	^ error
 ]
 
+{ #category : 'running' }
+ILMachine >> freeze [
+	"The virtual machine never ends here, and looks for no interrupt either, so all of Pharo stops"
+
+	circular := exhausted := true.
+	self stop
+]
+
 { #category : 'returning' }
 ILMachine >> homeOf: aContext [
 	"The context of the method in which the block of aContext was made, or nil"
@@ -332,10 +354,11 @@ ILMachine >> identical: aSend [
 
 { #category : 'initialization' }
 ILMachine >> initialize [
+
 	super initialize.
 	points := depth := 0.
 	callers := Array new: 200.
-	concurrent := logging := exhausted := running := false
+	concurrent := logging := exhausted := running := circular := false
 ]
 
 { #category : 'accessing' }
@@ -343,6 +366,13 @@ ILMachine >> isExhausted [
 	"Whether the run was stopped because it did not come to an end"
 
 	^ exhausted
+]
+
+{ #category : 'accessing' }
+ILMachine >> isFrozen [
+	"Whether the run did not end after the virtual machine itself had to follow a circle of contexts or of processes"
+
+	^ exhausted and: [ circular ]
 ]
 
 { #category : 'primitives - elements' }
@@ -442,6 +472,16 @@ ILMachine >> place [
 	"The method the active process is in, as a schedule names it"
 
 	^ ILFrame placeOf: context compiledCode
+]
+
+{ #category : 'primitives - elements' }
+ILMachine >> placesOf: anObject [
+	"How many locations anObject has, at least one"
+
+	| class |
+	class := anObject class.
+	class isPointers ifFalse: [ ^ 1 ].
+	^ class instSize + anObject basicSize max: 1
 ]
 
 { #category : 'accessing' }
@@ -572,6 +612,24 @@ ILMachine >> primitiveFill: aCode [
 	^ true
 ]
 
+{ #category : 'primitives - elements' }
+ILMachine >> primitiveFlag: aCode [
+	"Whether an object can be changed, or moved in memory. The primitive answers what it was before. A process that writes to the object notices the first of them"
+
+	| count owner result |
+	count := aCode numArgs.
+	owner := self argument: count - 1 of: count.
+	result := self receiver: (self argument: 0 of: count) tryPrimitive: aCode primitive withArguments: (self argumentsOf: count).
+	result == self ifTrue: [ ^ false ].
+	(self isWatched: owner) ifTrue: [ 1 to: (self placesOf: owner) do: [ :index | log write: owner slot: index ] ].
+	changes
+		object: [ :old | owner tryPrimitive: aCode primitive withArgs: { old } ]
+		slot: 0
+		from: result
+		to: (self argument: count of: count).
+	^ self answer: result numArgs: count
+]
+
 { #category : 'primitives - sending' }
 ILMachine >> primitiveFlush: aCode [
 	"Some method changed"
@@ -633,18 +691,30 @@ ILMachine >> primitiveIdentityHash: aCode [
 
 { #category : 'primitives - elements' }
 ILMachine >> primitiveNamed: aCode [
-	"A plugin that only computes. It may read or write the collections it is given"
+	"A plugin that only computes, and only reads the collections it is given"
 
 	| count arguments result |
 	count := aCode numArgs.
 	arguments := self argumentsOf: count.
 	result := context tryNamedPrimitiveIn: aCode method for: (self argument: 0 of: count) withArgs: arguments.
 	(context isPrimFailToken: result) ifTrue: [
-		failureCode := result last.
-		^ false ].
+			failureCode := result last.
+			^ false ].
 	logging ifTrue: [
 		arguments do: [ :each | (each isCollection and: [ each class isPointers not ]) ifTrue: [ log write: each slot: 1 ] ] ].
 	^ self answer: result numArgs: count
+]
+
+{ #category : 'primitives - elements' }
+ILMachine >> primitiveNamedWriter: aCode [
+	"A plugin may also write to the objects it is given, and to the strings and arrays of numbers they hold. It can do so before it fails"
+
+	| snapshots isDone |
+	snapshots := (0 to: aCode numArgs) flatCollect: [ :index | ILSnapshot of: (self argument: index of: aCode numArgs) ] as: Array.
+	logging ifTrue: [ snapshots do: [ :each | self usedByPlugin: each object ] ].
+	isDone := self primitiveNamed: aCode.
+	snapshots do: [ :each | each changesDo: [ :object :index :old | self wroteAt: index of: object from: old ] ].
+	^ isDone
 ]
 
 { #category : 'primitives' }
@@ -666,6 +736,14 @@ ILMachine >> primitiveOutside: aCode [
 	self signalLimit: (' calls {1}, which is {2}. The library cannot control what it does' format: {
 			 aCode method printString.
 			 (self originOf: aCode) })
+]
+
+{ #category : 'primitives' }
+ILMachine >> primitiveParameter: aCode [
+	"To read a parameter of the virtual machine, or all of them. With two arguments, it changes one"
+
+	aCode numArgs > 1 ifTrue: [ ^ self primitiveOutside: aCode ].
+	^ self primitivePure: aCode
 ]
 
 { #category : 'primitives - sending' }
@@ -754,6 +832,15 @@ ILMachine >> primitiveReadAll: aCode [
 ]
 
 { #category : 'primitives - elements' }
+ILMachine >> primitiveReadFlag: aCode [
+
+	| owner |
+	owner := self argument: aCode numArgs of: aCode numArgs.
+	(self isWatched: owner) ifTrue: [ log read: owner slot: 1 ].
+	^ self primitivePure: aCode
+]
+
+{ #category : 'primitives - elements' }
 ILMachine >> primitiveReadNumber: aCode [
 	"A number or an address of several bytes, read from an array in the image. Memory outside the image has other primitives, which stay a limit"
 
@@ -801,6 +888,14 @@ ILMachine >> primitiveReplace: aCode [
 { #category : 'primitives - processes' }
 ILMachine >> primitiveResume: aCode [
 	^ scheduler resume: context top
+]
+
+{ #category : 'primitives - processes' }
+ILMachine >> primitiveSenders: aCode [
+	"To look through the senders of a context. When they form a circle, the code of Pharo does the same, one step at a time"
+
+	circular := circular or: [ ILFrame isCircle: context top ].
+	^ circular not and: [ self primitivePure: aCode ]
 ]
 
 { #category : 'primitives - processes' }
@@ -1093,17 +1188,23 @@ ILMachine >> returnConstant: anObject [
 ILMachine >> returnFromMethod: anObject [
 	"From a block, this leaves the method the block was written in. The blocks of `ensure:` on the way have to run first"
 
-	| home unwind each next |
+	| home unwind each next count |
 	context closure ifNil: [ ^ self return: anObject ].
 	home := self homeOf: context.
 	home ifNil: [ ^ self cannotReturn: anObject ].
 	each := context.
+	count := 0.
 	[
-	(unwind isNil and: [ each isUnwindContext ]) ifTrue: [ unwind := each ].
-	each == home ] whileFalse: [
-		each := each sender.
-		each ifNil: [ ^ self cannotReturn: anObject ] ].
-	unwind ifNotNil: [ ^ self send: #aboutToReturn:through: to: context withAll: { anObject. unwind } ].
+		(unwind isNil and: [ each isUnwindContext ]) ifTrue: [ unwind := each ].
+		each == home ] whileFalse: [
+			each := each sender.
+			each ifNil: [ ^ self cannotReturn: anObject ].
+			count := count + 1.
+			(count = 1000 and: [ ILFrame isCircle: each ]) ifTrue: [ ^ self freeze ] ].
+	unwind ifNotNil: [
+			^ self send: #aboutToReturn:through: to: context withAll: {
+					  anObject.
+					  unwind } ].
 	next := home sender.
 	(next isNil or: [ next isDead ]) ifTrue: [ ^ self cannotReturn: anObject ].
 	context terminateTo: next.
@@ -1129,12 +1230,12 @@ ILMachine >> returnTo: aContext [
 				code := library codeFor: aContext compiledCode.
 				depth := 0.
 				self completeStackOf: aContext ].
+	pc := aContext pc ifNil: [ ^ self signalLimit: ' returns to a method that is over, where the virtual machine crashes' ].
 	context := aContext.
 	receiver := aContext receiver.
 	selectors := code selectors.
 	operands := code operands.
-	nexts := code nexts.
-	pc := aContext pc
+	nexts := code nexts
 ]
 
 { #category : 'returning' }
@@ -1367,10 +1468,31 @@ ILMachine >> unknownBytecode: byte [
 ]
 
 { #category : 'primitives - elements' }
+ILMachine >> usedByPlugin: anObject [
+	"Nobody knows which elements of a string it read or wrote, and they count as one location"
+
+	anObject class isPointers ifTrue: [ ^ self readAll: anObject ].
+	log write: anObject slot: 1
+]
+
+{ #category : 'primitives - elements' }
 ILMachine >> wrote: index of: anObject from: old [
 	anObject class == Context ifTrue: [ ^ self ].
 	logging ifTrue: [ log write: anObject slot: (self slotOfElement: index of: anObject) ].
 	anObject class isPointers
 		ifTrue: [ changes object: anObject slot: anObject class instSize + index from: old to: (anObject basicAt: index) ]
 		ifFalse: [ changes object: anObject element: index from: old to: (anObject basicAt: index) ]
+]
+
+{ #category : 'primitives - elements' }
+ILMachine >> wroteAt: index of: anObject from: old [
+	"index counts the variables of anObject, then its elements"
+
+	anObject class isPointers ifFalse: [ ^ self wrote: index of: anObject from: old ].
+	logging ifTrue: [ log write: anObject slot: index ].
+	changes
+		object: anObject
+		slot: index
+		from: old
+		to: (self object: anObject instVarAt: index)
 ]

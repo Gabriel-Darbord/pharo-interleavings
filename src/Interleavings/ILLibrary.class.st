@@ -120,8 +120,10 @@ ILLibrary >> handlerForNamed: aCompiledCode [
 	(ILMachine clockFunctions includes: function) ifTrue: [ ^ #primitiveClock: ].
 	function = #primitiveMakeUUID ifTrue: [ ^ #primitiveIdentifier: ].
 	(module isEmpty and: [ function = #primitiveFFIIntegerAt ]) ifTrue: [ ^ #primitiveForeignInteger: ].
-	((allowedModules includes: module asString) or: [ ILMachine isSafe: function of: module ]) ifTrue: [ ^ #primitiveNamed: ].
-	^ #primitiveOutside:
+	((allowedModules includes: module asString) or: [ ILMachine isSafe: function of: module ]) ifFalse: [ ^ #primitiveOutside: ].
+	^ (ILMachine isReader: function of: module)
+		  ifTrue: [ #primitiveNamed: ]
+		  ifFalse: [ #primitiveNamedWriter: ]
 ]
 
 { #category : 'initialization' }

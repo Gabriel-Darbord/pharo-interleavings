@@ -26,6 +26,16 @@ Class {
 }
 
 { #category : 'running' }
+InterleavingConfirmation >> checkSafetyOf: aRun [
+	"The real processes share the lists of the virtual machine with those of the image"
+
+	aRun isFrozen ifTrue: [ InterleavingLimit signal: 'the virtual machine follows a circle for ever, so Pharo would freeze' ].
+	aRun scheduler isTangled ifTrue: [
+			InterleavingLimit signal:
+				'the test resumes a process that is in a list already. This breaks the lists of the virtual machine, and Pharo could lose its own processes' ]
+]
+
+{ #category : 'running' }
 InterleavingConfirmation >> confirm [
 	"Try until the test fails in the same way, at most maxTries times"
 
@@ -105,8 +115,9 @@ InterleavingConfirmation >> record [
 	run
 		recordOn: recorder;
 		run: block.
+	self checkSafetyOf: run.
 	recorder duration > self longestDuration ifTrue: [
-		InterleavingLimit signal: ('the delays of the test take {1} seconds' format: { recorder duration // 1000 }) ].
+		InterleavingLimit signal: ('the delays of the test take {1} seconds' format: { (recorder duration // 1000) }) ].
 	^ recorder
 ]
 

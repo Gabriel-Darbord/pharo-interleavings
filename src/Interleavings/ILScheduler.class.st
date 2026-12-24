@@ -43,7 +43,8 @@ Class {
 		'enteredAt',
 		'isInterrupting',
 		'isExpiring',
-		'labels'
+		'labels',
+		'isTangled'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -79,9 +80,11 @@ ILScheduler >> add: anILProcess [
 
 { #category : 'lists' }
 ILScheduler >> add: aProcess toEndOf: aList [
-	"What the virtual machine does. The first two variables of a list are its first and its last process, and those of a process are the next one in the list, its context, its priority and its list"
+	"What the virtual machine does. The first two variables of a list are its first and its last process, and those of a process are the next one in the list, its context, its priority and its list. A list that has a first process and no last one comes from `remove:from:`"
 
-	(aList instVarAt: 1) ifNil: [ aList instVarAt: 1 put: aProcess ] ifNotNil: [ (aList instVarAt: 2) instVarAt: 1 put: aProcess ].
+	(aList instVarAt: 1)
+		ifNil: [ aList instVarAt: 1 put: aProcess ]
+		ifNotNil: [ (aList instVarAt: 2) ifNotNil: [ :last | last instVarAt: 1 put: aProcess ] ].
 	aList instVarAt: 2 put: aProcess.
 	aProcess instVarAt: 4 put: aList
 ]
@@ -154,13 +157,9 @@ ILScheduler >> atSwitchPoint [
 ILScheduler >> candidates [
 	"Those who could get the turn now, in the order of the choices: the processes that wait for their turn at the priority of the active one, then nil for the time"
 
-	| found each |
+	| found |
 	found := OrderedCollection new.
-	yields ifTrue: [
-		each := self readyList instVarAt: 1.
-		[ each isNil ] whileFalse: [
-			found add: (processes at: each).
-			each := each instVarAt: 1 ] ].
+	yields ifTrue: [ self processesOf: self readyList do: [ :each | found add: each ] ].
 	self isTimerPending ifTrue: [ found add: nil ].
 	^ found
 ]
@@ -169,12 +168,9 @@ ILScheduler >> candidates [
 ILScheduler >> changed: anILSemaphore [
 	"Keep semaphoreHash the sum of the states of all semaphores"
 
-	| hash each |
+	| hash |
 	hash := ILProcess mix: anILSemaphore id with: anILSemaphore excessSignals.
-	each := anILSemaphore list instVarAt: 1.
-	[ each isNil ] whileFalse: [
-			hash := ILProcess mix: hash with: (processes at: each) id.
-			each := each instVarAt: 1 ].
+	self processesOf: anILSemaphore list do: [ :each | hash := ILProcess mix: hash with: each id ].
 	semaphoreHash := ILProcess add: semaphoreHash - anILSemaphore hash to: hash.
 	anILSemaphore hash: hash
 ]
@@ -274,26 +270,24 @@ ILScheduler >> idle [
 ILScheduler >> idleSteps [
 	"How many steps that nobody can notice each process that waits for its turn has made. When there are at least two of them, such a step lets a process give its turn away once more"
 
-	| list each steps |
+	| list steps |
 	list := self readyList.
 	(self sizeOf: list) < 2 ifTrue: [ ^ #(  ) ].
 	steps := OrderedCollection new.
-	each := list instVarAt: 1.
-	[ each isNil ] whileFalse: [
-			steps add: (processes at: each) idle.
-			each := each instVarAt: 1 ].
+	self processesOf: list do: [ :each | steps add: each idle ].
 	^ steps asArray
 ]
 
 { #category : 'initialization' }
 ILScheduler >> initialize [
+
 	super initialize.
 	processes := IdentityDictionary new.
 	semaphores := IdentityDictionary new.
 	labels := IdentityDictionary new.
 	semaphoreHash := clockReads := skips := switchedAt := enteredAt := lateTimers := 0.
 	clock := self class startOfTime.
-	arrived := cutsSpins := cutShort := isInterrupting := isExpiring := false.
+	arrived := cutsSpins := cutShort := isInterrupting := isExpiring := isTangled := false.
 	sliceLimit := 100000.
 	trace := OrderedCollection new.
 	yields := Smalltalk vm processPreemptionYields.
@@ -328,6 +322,13 @@ ILScheduler >> isInterrupting [
 	"Whether the active process loses its turn without having asked for it"
 
 	^ isInterrupting
+]
+
+{ #category : 'accessing' }
+ILScheduler >> isTangled [
+	"Whether the test resumed a process that was in a list already. Then lists can share processes, and lose some"
+
+	^ isTangled
 ]
 
 { #category : 'time' }
@@ -382,15 +383,16 @@ ILScheduler >> main [
 
 { #category : 'switching' }
 ILScheduler >> nextReady [
-	"Take the first process of the highest priority out of its list, or answer nil. The virtual machine drops a process whose context has returned"
+	"Take the first process of the highest priority out of its list, or answer nil. The virtual machine drops a process whose context has returned, and one that still runs, because it has no context"
 
 	lists size to: 1 by: -1 do: [ :priority |
 			| list |
 			list := lists at: priority.
 			[ (list instVarAt: 1) isNil ] whileFalse: [
-					| next |
+					| next stopped |
 					next := self removeFirstOf: list.
-					(next instVarAt: 2) isDead ifFalse: [ ^ processes at: next ] ] ].
+					stopped := next instVarAt: 2.
+					(stopped isNil or: [ stopped isDead ]) ifFalse: [ ^ processes at: next ] ] ].
 	^ nil
 ]
 
@@ -448,11 +450,12 @@ ILScheduler >> point [
 
 { #category : 'switching' }
 ILScheduler >> preempt [
-	"Something of higher priority interrupted the active process. Whatever it was, the first of the list goes on after it"
+	"Something of higher priority interrupted the active process. Whatever it was, the first of the list goes on after it. This may be the same process, so it needs its context first"
 
-	self putActiveBack.
+	self add: active process toEndOf: self readyList.
+	self leaveActive.
 	isInterrupting := true.
-	self transferTo: self nextReady
+	self transferTo: (self nextReady ifNil: [ ^ self idle ])
 ]
 
 { #category : 'accessing' }
@@ -468,18 +471,26 @@ ILScheduler >> processes [
 	^ processes values sorted: [ :a :b | a index <= b index ]
 ]
 
+{ #category : 'lists' }
+ILScheduler >> processesOf: aList do: aBlock [
+	"The processes of aList in their order. The list ends with its last process, whatever comes next. When a test resumes a process that is in a list already, the virtual machine puts it into a list again, and the processes can then form a circle"
+
+	| each last left |
+	each := aList instVarAt: 1.
+	last := aList instVarAt: 2.
+	left := processes size.
+	[ each isNil or: [ left = 0 ] ] whileFalse: [
+			aBlock value: (processes at: each).
+			left := left - 1.
+			each := each == last
+				        ifTrue: [ nil ]
+				        ifFalse: [ each instVarAt: 1 ] ]
+]
+
 { #category : 'accessing' }
 ILScheduler >> processor [
 
 	^ processor
-]
-
-{ #category : 'switching' }
-ILScheduler >> putActiveBack [
-	"The active process may turn out to be the next one. So it needs the context where it stops now, and not the one where it stopped the last time"
-
-	self add: active process toEndOf: self readyList.
-	self leaveActive
 ]
 
 { #category : 'time' }
@@ -508,12 +519,7 @@ ILScheduler >> readyProcesses [
 
 	| ready |
 	ready := OrderedCollection new.
-	lists reverseDo: [ :list |
-			| each |
-			each := list instVarAt: 1.
-			[ each isNil ] whileFalse: [
-					ready add: (processes at: each).
-					each := each instVarAt: 1 ] ].
+	lists reverseDo: [ :list | self processesOf: list do: [ :each | ready add: each ] ].
 	^ ready
 ]
 
@@ -532,13 +538,16 @@ ILScheduler >> release [
 
 { #category : 'lists' }
 ILScheduler >> remove: aProcess from: aList [
-	"Answer whether aProcess was there"
+	"Answer whether aProcess was there. This does what the virtual machine does, also with a process that is there twice"
 
-	| previous each |
+	| previous each left |
 	each := aList instVarAt: 1.
 	each == aProcess ifTrue: [
-			self removeFirstOf: aList.
+			aList instVarAt: 1 put: (aProcess instVarAt: 1).
+			(aList instVarAt: 2) == aProcess ifTrue: [ aList instVarAt: 2 put: nil ].
+			aProcess instVarAt: 1 put: nil.
 			^ true ].
+	left := processes size.
 	[ each isNil ] whileFalse: [
 			previous := each.
 			each := each instVarAt: 1.
@@ -546,6 +555,10 @@ ILScheduler >> remove: aProcess from: aList [
 					previous instVarAt: 1 put: (aProcess instVarAt: 1).
 					(aList instVarAt: 2) == aProcess ifTrue: [ aList instVarAt: 2 put: previous ].
 					aProcess instVarAt: 1 put: nil.
+					^ true ].
+			left := left - 1.
+			left = 0 ifTrue: [
+					machine freeze.
 					^ true ] ].
 	^ false
 ]
@@ -567,11 +580,12 @@ ILScheduler >> removeFirstOf: aList [
 
 { #category : 'primitives' }
 ILScheduler >> resume: aProcess [
-	"Answer whether it could be done. A process that runs, or that has ended, has no context to resume"
+	"Answer whether it could be done. A process that runs, or that has ended, has no context to resume. The virtual machine does not look whether aProcess is in a list already"
 
 	| known |
 	known := self known: aProcess.
 	((aProcess instVarAt: 2) isKindOf: Context) ifFalse: [ ^ false ].
+	(aProcess instVarAt: 4) ifNotNil: [ isTangled := true ].
 	log note: #resumes of: known name.
 	log disturb: known.
 	log beVisible.
@@ -642,12 +656,9 @@ ILScheduler >> signalTimer [
 { #category : 'lists' }
 ILScheduler >> sizeOf: aList [
 
-	| count each |
+	| count |
 	count := 0.
-	each := aList instVarAt: 1.
-	[ each isNil ] whileFalse: [
-			count := count + 1.
-			each := each instVarAt: 1 ].
+	self processesOf: aList do: [ :each | count := count + 1 ].
 	^ count
 ]
 
@@ -691,11 +702,7 @@ ILScheduler >> stateKey [
 	| key |
 	key := self pastKey.
 	lists do: [ :list |
-			| each |
-			each := list instVarAt: 1.
-			[ each isNil ] whileFalse: [
-					key := ILProcess mix: key with: (processes at: each) id.
-					each := each instVarAt: 1 ] ].
+		(list instVarAt: 1) ifNotNil: [ self processesOf: list do: [ :each | key := ILProcess mix: key with: each id ] ] ].
 	^ ILProcess mix: key with: active id
 ]
 
@@ -791,7 +798,7 @@ ILScheduler >> trace [
 
 { #category : 'switching' }
 ILScheduler >> transferTo: anILProcess [
-	"The virtual machine leaves the context the new process had when it stopped in its `suspendedContext`"
+	"While a process runs, the virtual machine keeps nil in its `suspendedContext`"
 
 	| process |
 	self leaveActive.
@@ -805,6 +812,7 @@ ILScheduler >> transferTo: anILProcess [
 	switchedAt := enteredAt := machine points.
 	log current: anILProcess.
 	machine resumeContext: (process instVarAt: 2).
+	process instVarAt: 2 put: nil.
 	self updateMachine
 ]
 
@@ -854,7 +862,7 @@ ILScheduler >> yield [
 	active mix: 5.
 	(self readyList instVarAt: 1) ifNil: [ ^ self ].
 	strategy gaveWay: active.
-	self putActiveBack.
+	self add: active process toEndOf: self readyList.
 	self switchToNext
 ]
 
