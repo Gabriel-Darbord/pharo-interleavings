@@ -174,6 +174,13 @@ InterleavingExplorer >> maxSwitches: anInteger [
 	maxSwitches := anInteger
 ]
 
+{ #category : 'private' }
+InterleavingExplorer >> mostRepeats [
+	"A run is repeated when it found new places that processes share. In nearly all tests the second one finds no more"
+
+	^ 20
+]
+
 { #category : 'exploring' }
 InterleavingExplorer >> newRunWith: aStrategy [
 	^ (ILRun library: library strategy: aStrategy)
@@ -248,16 +255,16 @@ InterleavingExplorer >> stepsOfFirstRun [
 
 { #category : 'replaying' }
 InterleavingExplorer >> tell: aFailure with: aSchedule of: aBlock [
-	"Answer the story of a run that fails. What the processes share must be known before it is told, so there may be two runs. A run without end is told as far as one may want to read"
+	"Answer the story of a run that fails. What the processes share must be known before it is told, so there may be several runs. A run without end is told as far as one may want to read"
 
 	| run |
-	[
-	run := self newRunWith: (ILReplay switches: aSchedule switches).
-	aFailure kind = #endless ifTrue: [ run alarm: 3000 ].
-	run
-		tell;
-		run: aBlock.
-	run log hasGrown ] whileTrue.
+	self mostRepeats timesRepeat: [
+			run := self newRunWith: (ILReplay switches: aSchedule switches).
+			aFailure kind = #endless ifTrue: [ run alarm: 3000 ].
+			run
+				tell;
+				run: aBlock.
+			run log hasGrown ifFalse: [ ^ run story ] ].
 	^ run story
 ]
 
@@ -275,13 +282,13 @@ InterleavingExplorer >> timeToShrink [
 
 { #category : 'exploring' }
 InterleavingExplorer >> try: aStrategy for: aReport [
-	"Processes switch at places they share, and the first run may only just have found these"
+	"Processes switch at places they share, and a run may only just have found these"
 
-	| run |
-	[
-	run := self run: aReport block with: aStrategy.
-	aReport addRun: run.
-	run hasFailed not and: [ run log hasGrown ] ] whileTrue
+	self mostRepeats timesRepeat: [
+			| run |
+			run := self run: aReport block with: aStrategy.
+			aReport addRun: run.
+			(run hasFailed or: [ run log hasGrown not ]) ifTrue: [ ^ self ] ]
 ]
 
 { #category : 'private' }

@@ -60,8 +60,14 @@ ILStory >> printOn: aStream [
 
 { #category : 'telling' }
 ILStory >> switchFrom: anILProcess to: another in: aScheduler [
-	anILProcess ifNotNil: [ turn end: (self endOf: anILProcess in: aScheduler) ].
-	turn := turns add: (ILTurn new process: another; yourself).
+	"There is no process to leave when all of them waited. The last turn then ended with a wait"
+
+	| left |
+	left := anILProcess ifNil: [ turn ifNotNil: [ turn process ] ].
+	left ifNotNil: [ turn end: (self endOf: left in: aScheduler) ].
+	turn := turns add: (ILTurn new
+			         process: another;
+			         yourself).
 	aScheduler isExpiring ifTrue: [ turn beTime ]
 ]
 

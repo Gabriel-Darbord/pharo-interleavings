@@ -99,9 +99,33 @@ ILScheduler >> adopt: anObject [
 	"The run has made a semaphore or a process"
 
 	(anObject isKindOf: Semaphore) ifFalse: [ ^ labels at: anObject put: active newChildLabel ].
-	semaphores at: anObject put: (ILSemaphore new
-			 semaphore: anObject list: anObject id: active nextKey;
+	self adopt: anObject by: active
+]
+
+{ #category : 'semaphores' }
+ILScheduler >> adopt: aSemaphore by: anILProcess [
+
+	semaphores at: aSemaphore put: (ILSemaphore new
+			 semaphore: aSemaphore list: aSemaphore id: anILProcess nextKey;
 			 yourself)
+]
+
+{ #category : 'time' }
+ILScheduler >> adoptDelayScheduler [
+	"What it consists of gets the same names in each run, whoever uses the first delay"
+
+	| parts |
+	parts := (1 to: delayScheduler class instSize) collect: [ :index | delayScheduler instVarAt: index ].
+	log
+		current: timer;
+		create: delayScheduler.
+	parts do: [ :each |
+			(each isKindOf: Semaphore) ifTrue: [ self adopt: each by: timer ].
+			(each isKindOf: Heap) ifTrue: [
+					log
+						create: each;
+						create: (each instVarNamed: #array) ] ].
+	log current: active
 ]
 
 { #category : 'deciding' }
@@ -635,19 +659,18 @@ ILScheduler >> startDelays [
 	| process |
 	delayScheduler := Delay scheduler class new.
 	activeDelayIndex := delayScheduler class allInstVarNames indexOf: #activeDelay.
-	1 to: delayScheduler class instSize do: [ :index |
-	((delayScheduler instVarAt: index) isKindOf: Semaphore) ifTrue: [ self adopt: (delayScheduler instVarAt: index) ] ].
 	process := [ delayScheduler runBackendLoopAtTimingPriority ] newProcess.
 	process
 		name: 'the scheduler of delays';
 		priority: 80.
-	delayScheduler
-		instVarNamed: #runTimerEventLoop put: true;
-		instVarNamed: #timerEventLoop put: process.
 	timer := self register: process id: 80.
 	timer
 		label: 'timer';
 		beStarted.
+	self adoptDelayScheduler.
+	delayScheduler
+		instVarNamed: #runTimerEventLoop put: true;
+		instVarNamed: #timerEventLoop put: process.
 	self add: active process toStartOf: self readyList.
 	self transferTo: timer.
 	^ delayScheduler

@@ -102,29 +102,29 @@ ILComparison >> tryAtRandom [
 { #category : 'running' }
 ILComparison >> tryPlainly [
 
-	^ self tryWith: [ ILNativeRun plan: Dictionary new gates: 0 duration: 0 ]
+	^ self tryWith: [ ILNativeRun plan: Dictionary new gates: 0 duration: 0 ] gates: #(  )
 ]
 
 { #category : 'running' }
-ILComparison >> tryWith: aBlock [
-	"Run the program with real processes until it fails, as long as there is time"
+ILComparison >> tryWith: aBlock gates: aCollection [
+	"Run the program with real processes until it fails, as long as there is time. aBlock makes the native run"
 
 	| runs failure end |
 	runs := 0.
 	end := Time microsecondClockValue + (seconds * 1000000).
-	[ failure isNil and: [ Time microsecondClockValue < end ] ] whileTrue: [
-			runs := runs + 1.
-			failure := aBlock value run: benchmark test ].
+	(ILGateKeeper gates: aCollection block: benchmark test) during: [
+			[ failure isNil and: [ Time microsecondClockValue < end ] ] whileTrue: [
+					runs := runs + 1.
+					failure := aBlock value run: benchmark test ] ].
 	^ (failure ifNil: [ 'not found in {1}' ] ifNotNil: [ 'found at {1}' ]) format: { runs }
 ]
 
 { #category : 'running' }
 ILComparison >> tryWithNoise [
 
-	| random answer |
+	| random |
 	random := Random seed: 1.
-	(ILGateKeeper gates: ILNoisyRun gates block: [ ]) during: [ answer := self tryWith: [ ILNoisyRun random: random ] ].
-	^ answer
+	^ self tryWith: [ ILNoisyRun random: random ] gates: ILNoisyRun gates
 ]
 
 { #category : 'reporting' }
@@ -173,10 +173,8 @@ ILComparison >> writeOn: aStream [
 ILComparison >> writeRow: anArray on: aStream [
 
 	aStream << '|'.
-	anArray do: [ :each |
-			aStream
-				<< ' ';
-				<< each asString;
-				<< ' |' ].
-	aStream lf
+	anArray do: [ :each | aStream << ' ' << each asString << ' |' ].
+	aStream
+		lf;
+		flush
 ]

@@ -208,6 +208,27 @@ InterleavingExplorerTest >> testStoryNamesTheLines [
 	self assert: (text includesSubstring: 'IS INTERRUPTED before ILAccountExample>>#balance:')
 ]
 
+{ #category : 'tests - telling' }
+InterleavingExplorerTest >> testStoryWhereAllWaitForTheTime [
+	"No process goes on while the time passes, and the story does not tell how Pharo keeps the time"
+
+	| report |
+	report := InterleavingExplorer new check: [
+			          | count |
+			          count := 0.
+			          {
+				          [
+					          10 milliSeconds wait.
+					          count := count + 1 ].
+				          [
+					          20 milliSeconds wait.
+					          count := count + 1 ] } inParallel.
+			          count = 1 ].
+	self assert: report hasFailed.
+	self assert: (report story printString includesSubstring: 'A delay is over').
+	self deny: (report story printString includesSubstring: 'of a DelaySemaphoreScheduler')
+]
+
 { #category : 'tests' }
 InterleavingExplorerTest >> testTerminationAtEachStep [
 	"The money is lost when the process is terminated before it writes"

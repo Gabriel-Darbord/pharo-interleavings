@@ -32,8 +32,15 @@ ILStoryLog >> story: aStory machine: aMachine [
 
 { #category : 'recording' }
 ILStoryLog >> tell: verb of: anObject slot: index [
+	"How Pharo itself keeps the time is not part of the story"
+
+	anObject class == Delay scheduler class ifTrue: [ ^ self ].
 	((self recordOf: anObject) locationAt: index for: self) isShared ifFalse: [ ^ self ].
-	story add: (ILEvent verb: verb object: anObject slot: index context: machine suspendContext)
+	story add: (ILEvent
+			 verb: verb
+			 object: anObject
+			 slot: index
+			 context: machine suspendContext)
 ]
 
 { #category : 'recording' }
