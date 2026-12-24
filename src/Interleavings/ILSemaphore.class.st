@@ -33,10 +33,10 @@ ILSemaphore >> excessSignals [
 { #category : 'accessing' }
 ILSemaphore >> hasWaiters [
 
-	^ (list instVarAt: 1) notNil
+	^ (list instVarAt: 1) isNotNil
 ]
 
-{ #category : 'accessing' }
+{ #category : 'comparing' }
 ILSemaphore >> hash [
 	"Stands for the state I am in: my signals, and who waits, in order"
 

@@ -77,18 +77,20 @@ ILProcess class >> on: aProcess id: anInteger index: anIndex [
 
 { #category : 'accessing' }
 ILProcess >> beChild: anInteger of: anILProcess [
-	label := anILProcess label isEmpty
+	"The processes that the main one starts are 1, 2 and so on, and those that 2 starts are 2.1, 2.2"
+
+	label := anILProcess label = 'main'
 		         ifTrue: [ anInteger printString ]
-		         ifFalse: [ anILProcess label , '.' , anInteger printString ]
+		         ifFalse: [ '{1}.{2}' format: { anILProcess label. anInteger } ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'changing' }
 ILProcess >> beEnded [
 
 	ended := true
 ]
 
-{ #category : 'accessing' }
+{ #category : 'changing' }
 ILProcess >> beStarted [
 
 	started := true
@@ -123,7 +125,7 @@ ILProcess >> hasStarted [
 	^ started
 ]
 
-{ #category : 'accessing' }
+{ #category : 'comparing' }
 ILProcess >> hash [
 
 	^ hash
@@ -181,7 +183,7 @@ ILProcess >> isReady [
 
 	| list |
 	list := process instVarAt: 4.
-	^ list notNil and: [ (list isKindOf: Semaphore) not ]
+	^ list isNotNil and: [ (list isKindOf: Semaphore) not ]
 ]
 
 { #category : 'accessing' }
@@ -223,6 +225,8 @@ ILProcess >> knowsAll: anArray [
 
 { #category : 'accessing' }
 ILProcess >> label [
+	"Which process this is, the same in each run: `2` is the second one the test started, and `2.1` the first one started by that one"
+
 	^ label
 ]
 
@@ -241,7 +245,7 @@ ILProcess >> mix: anInteger [
 
 { #category : 'accessing' }
 ILProcess >> name [
-	"The name the test gave me, or a number that is the same in each run: `process 2` is the second one the test started, and `process 2.1` the first one started by that one"
+	"The name the test gave me, or my label"
 
 	^ (process instVarNamed: #name) ifNil: [ 'process ' , label ]
 ]
@@ -286,7 +290,7 @@ ILProcess >> note: aClock in: anArray [
 	^ noted
 ]
 
-{ #category : 'accessing' }
+{ #category : 'printing' }
 ILProcess >> printOn: aStream [
 
 	super printOn: aStream.
@@ -337,7 +341,7 @@ ILProcess >> rereads: anInteger [
 { #category : 'accessing' }
 ILProcess >> setProcess: aProcess id: anInteger index: anIndex [
 	process := aProcess.
-	label := ''.
+	label := 'main'.
 	id := anInteger.
 	index := anIndex.
 	hash := anInteger.
@@ -374,7 +378,7 @@ ILProcess >> steps: anInteger [
 	steps := anInteger
 ]
 
-{ #category : 'accessing' }
+{ #category : 'changing' }
 ILProcess >> tick [
 	"What I do from now on is not known to those I told what I did before"
 

@@ -82,7 +82,7 @@ ILAccessLog >> hasGrown [
 	^ grown
 ]
 
-{ #category : 'recording' }
+{ #category : 'initialization' }
 ILAccessLog >> initialize [
 
 	super initialize.
@@ -105,22 +105,26 @@ ILAccessLog >> newLocation: key [
 ]
 
 { #category : 'recording' }
-ILAccessLog >> observe: anILProcess [
-	"The current process looks at where anILProcess stands. If that one waits for its turn it may stand anywhere, and each of its steps then counts"
+ILAccessLog >> note: verb of: anObject [
+	"For the story of a run: the current process does something to a semaphore or to a process"
+]
 
+{ #category : 'recording' }
+ILAccessLog >> observe: anILProcess [
+	"The current process looks at where anILProcess stands. If nothing says that it must have come this far, it may stand anywhere, and each of its steps then counts"
+
+	| progress |
 	anILProcess == current ifTrue: [ ^ self ].
-	anILProcess isReady
-		ifTrue: [
-				| progress |
-				progress := anILProcess progressFor: self.
-				progress isShared ifFalse: [ self share: progress ].
-				self readShared: progress ]
-		ifFalse: [
-				self beVisible.
-				current
-					mix: anILProcess hash;
-					join: anILProcess clocks.
-				anILProcess tick ]
+	anILProcess hasStarted ifTrue: [
+			progress := anILProcess progressFor: self.
+			(progress isShared or: [ anILProcess isReady not and: [ current knows: anILProcess at: anILProcess clock ] ]) ifFalse: [ self share: progress ].
+			progress isShared ifTrue: [ self readShared: progress ] ].
+	anILProcess isReady ifTrue: [ ^ self ].
+	self beVisible.
+	current
+		mix: anILProcess hash;
+		join: anILProcess clocks.
+	anILProcess tick
 ]
 
 { #category : 'recording' }

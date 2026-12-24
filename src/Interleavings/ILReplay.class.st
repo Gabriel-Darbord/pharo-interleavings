@@ -6,7 +6,8 @@ Class {
 	#superclass : 'ILStrategy',
 	#instVars : [
 		'switches',
-		'index'
+		'index',
+		'scheduler'
 	],
 	#category : 'Interleavings-Search',
 	#package : 'Interleavings',
@@ -24,14 +25,19 @@ ILReplay class >> switches: aCollection [
 
 { #category : 'deciding' }
 ILReplay >> chooseAmong: count in: aScheduler [
-	| next |
+	| next choice |
 	(self insistsAt: aScheduler point) ifFalse: [ ^ 0 ].
 	next := switches at: index.
 	index := index + 1.
 	(next isAt: aScheduler code) ifFalse: [
-		self mismatch: ('at step {1} the run is in {2}, and the schedule says {3}' format: { next point. aScheduler place. next place }) ].
-	next choice > count ifTrue: [ self mismatch: 'there is nobody to give the turn to in ' , next place ].
-	^ next choice
+		self mismatch: ('{1} is in {2} at its step {3}, and the schedule says {4}' format: {
+				 aScheduler active name.
+				 aScheduler place.
+				 next step.
+				 next place }) ].
+	choice := next choiceIn: aScheduler.
+	choice = 0 ifTrue: [ self mismatch: ('{1} cannot go on when the schedule gives it the turn, in {2}' format: { next target. next place }) ].
+	^ choice
 ]
 
 { #category : 'deciding' }
@@ -41,7 +47,7 @@ ILReplay >> finish: aScheduler [
 
 { #category : 'deciding' }
 ILReplay >> insistsAt: aPoint [
-	^ index <= switches size and: [ (switches at: index) point = aPoint ]
+	^ index <= switches size and: [ (switches at: index) isDueIn: scheduler ]
 ]
 
 { #category : 'deciding' }
@@ -49,8 +55,9 @@ ILReplay >> mismatch: aString [
 	InterleavingMismatch signal: 'The schedule does not fit the test: ' , aString
 ]
 
-{ #category : 'deciding' }
+{ #category : 'running' }
 ILReplay >> start: aScheduler [
+	scheduler := aScheduler.
 	index := 1
 ]
 

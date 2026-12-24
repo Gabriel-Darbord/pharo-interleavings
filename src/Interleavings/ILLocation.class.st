@@ -30,7 +30,7 @@ ILLocation >> areReadsKnownBy: anILProcess [
 	^ readClocks isNil or: [ anILProcess knowsAll: readClocks ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'changing' }
 ILLocation >> beShared [
 
 	shared := true

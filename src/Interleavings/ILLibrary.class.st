@@ -122,7 +122,7 @@ ILLibrary >> handlerForNamed: aCompiledCode [
 	^ #primitiveOutside:
 ]
 
-{ #category : 'accessing' }
+{ #category : 'initialization' }
 ILLibrary >> initialize [
 
 	super initialize.
@@ -138,7 +138,7 @@ ILLibrary >> initialize [
 	self initializeTraps
 ]
 
-{ #category : 'accessing' }
+{ #category : 'initialization' }
 ILLibrary >> initializeBindings [
 
 	processorBinding := #Processor -> nil.
@@ -151,7 +151,7 @@ ILLibrary >> initializeBindings [
 		at: (Delay classPool associationAt: #Scheduler) put: delayBinding
 ]
 
-{ #category : 'accessing' }
+{ #category : 'initialization' }
 ILLibrary >> initializeTraps [
 	"Pharo opens a debugger for an error, and suspends the process. It shows a notification to the user"
 

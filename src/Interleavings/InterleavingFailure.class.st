@@ -30,7 +30,7 @@ InterleavingFailure class >> kind: aSymbol text: aString process: aName place: a
 		  yourself
 ]
 
-{ #category : 'accessing' }
+{ #category : 'comparing' }
 InterleavingFailure >> = anObject [
 	self == anObject ifTrue: [ ^ true ].
 	^ self species == anObject species and: [ self asArray = anObject asArray ]
@@ -41,9 +41,16 @@ InterleavingFailure >> asArray [
 	^ { kind. text. processName. place }
 ]
 
-{ #category : 'accessing' }
+{ #category : 'comparing' }
 InterleavingFailure >> hash [
 	^ self asArray hash
+]
+
+{ #category : 'testing' }
+InterleavingFailure >> isLike: aFailure [
+	"Whether both failed for the same reason, as far as one can say. The values an assertion prints may differ, but not the exception nor the place"
+
+	^ kind = aFailure kind and: [ place = aFailure place and: [ kind ~= #error or: [ (text copyUpTo: $:) = (aFailure text copyUpTo: $:) ] ] ]
 ]
 
 { #category : 'accessing' }
@@ -66,7 +73,7 @@ InterleavingFailure >> place [
 	^ place
 ]
 
-{ #category : 'accessing' }
+{ #category : 'printing' }
 InterleavingFailure >> printOn: aStream [
 	aStream << text
 ]

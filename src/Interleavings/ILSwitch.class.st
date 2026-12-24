@@ -1,11 +1,9 @@
 "
-I am one decision of a schedule: at the place number `point` of the run where the virtual machine could switch processes, it does.
+I am one decision of a schedule: when `process` has made `step` steps, it is interrupted, and `target` goes on. A step is a place where the virtual machine could switch processes. When `target` is `time`, the next delay expires now.
 
-`choice` says how. 1 gives the turn to the first process of the list, 2 to the second one after the first has made one step, and so on. One more than the number of processes in the list means that the next delay expires now.
+`place` names the method in which this happens. It is there to notice that the code has changed since the schedule was found.
 
-`place` names the method. It is there to notice that the code has changed since the schedule was found.
-
-I also remember the same decision in another way, for `ILLooseReplay`: `process` was at its own place number `step`, and `target` got the turn. This still means something when an earlier switch of the schedule is left out.
+During a search I also hold the same decision as numbers, which are quicker to follow: the `point` counts the steps of the whole run, and the `choice` says which of the waiting processes goes on, 1 for the first one.
 "
 Class {
 	#name : 'ILSwitch',
@@ -28,7 +26,9 @@ Class {
 ILSwitch class >> fromArray: anArray [
 	"anArray holds what asArray answers"
 
-	^ self point: anArray first choice: anArray second place: anArray third
+	^ self new
+		  process: anArray first step: anArray second target: anArray third place: anArray fourth;
+		  yourself
 ]
 
 { #category : 'instance creation' }
@@ -38,15 +38,7 @@ ILSwitch class >> point: anInteger choice: aChoice code: aCompiledCode [
 		  yourself
 ]
 
-{ #category : 'instance creation' }
-ILSwitch class >> point: anInteger choice: aChoice place: aString [
-
-	^ self new
-		  point: anInteger choice: aChoice place: aString;
-		  yourself
-]
-
-{ #category : 'accessing' }
+{ #category : 'comparing' }
 ILSwitch >> = anObject [
 
 	self == anObject ifTrue: [ ^ true ].
@@ -55,7 +47,7 @@ ILSwitch >> = anObject [
 
 { #category : 'accessing' }
 ILSwitch >> asArray [
-	^ { point. choice. self place }
+	^ { process. step. target. self place }
 ]
 
 { #category : 'accessing' }
@@ -65,6 +57,16 @@ ILSwitch >> choice [
 ]
 
 { #category : 'accessing' }
+ILSwitch >> choiceIn: aScheduler [
+	"Which choice gives the turn to my target, or 0 when it cannot have it"
+
+	^ aScheduler candidates findFirst: [ :each |
+		  target = (each
+			   ifNil: [ 'time' ]
+			   ifNotNil: [ each label ]) ]
+]
+
+{ #category : 'comparing' }
 ILSwitch >> hash [
 
 	^ self asArray hash
@@ -75,6 +77,13 @@ ILSwitch >> isAt: aCompiledCode [
 	^ code
 		  ifNil: [ place = (ILFrame placeOf: aCompiledCode) ]
 		  ifNotNil: [ code == aCompiledCode ]
+]
+
+{ #category : 'accessing' }
+ILSwitch >> isDueIn: aScheduler [
+	"Whether my process runs and has made its steps"
+
+	^ aScheduler activeStep = step and: [ aScheduler active label = process ]
 ]
 
 { #category : 'accessing' }
@@ -95,15 +104,7 @@ ILSwitch >> point: anInteger choice: aChoice code: aCompiledCode [
 	code := aCompiledCode
 ]
 
-{ #category : 'accessing' }
-ILSwitch >> point: anInteger choice: aChoice place: aString [
-
-	point := anInteger.
-	choice := aChoice.
-	place := aString
-]
-
-{ #category : 'accessing' }
+{ #category : 'printing' }
 ILSwitch >> printOn: aStream [
 
 	aStream print: self asArray
@@ -119,6 +120,12 @@ ILSwitch >> process: aString step: anInteger target: anotherString [
 	process := aString.
 	step := anInteger.
 	target := anotherString
+]
+
+{ #category : 'accessing' }
+ILSwitch >> process: aString step: anInteger target: anotherString place: aPlace [
+	self process: aString step: anInteger target: anotherString.
+	place := aPlace
 ]
 
 { #category : 'accessing' }

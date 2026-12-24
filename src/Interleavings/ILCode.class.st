@@ -477,7 +477,7 @@ ILCode >> instructions [
 	"What I am made of, for whoever wants to read it"
 
 	^ (1 to: selectors size)
-		  select: [ :index | (selectors at: index) notNil ]
+		  select: [ :index | (selectors at: index) isNotNil ]
 		  thenCollect: [ :index | index -> ((selectors at: index) -> (operands at: index)) ]
 ]
 

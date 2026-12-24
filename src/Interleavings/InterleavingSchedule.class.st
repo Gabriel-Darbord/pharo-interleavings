@@ -32,7 +32,7 @@ InterleavingSchedule class >> switches: aCollection [
 		  yourself
 ]
 
-{ #category : 'accessing' }
+{ #category : 'comparing' }
 InterleavingSchedule >> = anObject [
 	self == anObject ifTrue: [ ^ true ].
 	^ self species == anObject species and: [ switches = anObject switches ]
@@ -43,12 +43,17 @@ InterleavingSchedule >> asArray [
 	^ switches collect: [ :each | each asArray ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'comparing' }
 InterleavingSchedule >> hash [
 	^ switches hash
 ]
 
 { #category : 'accessing' }
+InterleavingSchedule >> isEmpty [
+	^ switches isEmpty
+]
+
+{ #category : 'printing' }
 InterleavingSchedule >> printOn: aStream [
 	aStream
 		<< self class name;

@@ -45,6 +45,20 @@ Class {
 	#tag : 'Core'
 }
 
+{ #category : 'testing' }
+InterleavingExplorer class >> termination: aBlock then: finalBlock [
+	"Answer a test that runs aBlock in a process, terminates this process, and then evaluates finalBlock. Without any switch the process comes to its end first"
+
+	^ [
+	  | process |
+	  process := aBlock newProcess.
+	  process name: 'the terminated process'.
+	  process resume.
+	  Processor yield.
+	  process terminate.
+	  finalBlock value ]
+]
+
 { #category : 'settings' }
 InterleavingExplorer >> allowModule: aString [
 	"Let the test call the primitives of this plugin. Each call is one step, and what it does outside the image is not put back"
@@ -63,17 +77,42 @@ InterleavingExplorer >> allowProcessesLeftBehind [
 InterleavingExplorer >> check: aBlock [
 	"Answer an InterleavingReport. Signal an InterleavingLimit when aBlock does something the library cannot control"
 
-	| report bounded |
+	^ self run: (InterleavingReport explorer: self block: aBlock) upTo: maxSwitches random: randomSchedules
+]
+
+{ #category : 'exploring' }
+InterleavingExplorer >> check: aBlock startingWith: aSchedule [
+	"The same, but try aSchedule first. When the code has changed since it was found, switch processes where this comes closest to it"
+
+	| report |
 	report := InterleavingReport explorer: self block: aBlock.
-	self useTime: 1 / 2.
-	bounded := ILBoundedSearch new.
-	bounded maxSwitches: maxSwitches.
-	self search: bounded upTo: maxSchedules for: report.
-	(self isDone: report after: bounded) ifFalse: [
-		self useTime: 1.
-		self search: (ILRandomSearch new seed: seed) upTo: randomSchedules for: report ].
-	report finish.
-	^ report
+	aSchedule isEmpty ifFalse: [
+		{
+			ILLooseReplay.
+			ILPlaceReplay } do: [ :each | report hasFailed ifFalse: [ self try: (each switches: aSchedule switches) for: report ] ] ].
+	^ self run: report upTo: maxSwitches random: randomSchedules
+]
+
+{ #category : 'exploring' }
+InterleavingExplorer >> checkTermination: aBlock then: finalBlock [
+	"Run aBlock in a process, and terminate this process at each of its steps, one after the other. After that finalBlock looks at what is left, and fails as the block of `check:` does.
+	With `maxSwitches:` greater than 1, the processes are also interrupted elsewhere"
+
+	| report |
+	report := InterleavingReport explorer: self block: (self class termination: aBlock then: finalBlock).
+	report blockSource: ('(InterleavingExplorer termination: {1} then: {2})' format: {
+				 (report sourceOf: aBlock).
+				 (report sourceOf: finalBlock) }).
+	^ self run: report upTo: (maxSwitches ifNil: [ 1 ]) random: 0
+]
+
+{ #category : 'replaying' }
+InterleavingExplorer >> debug: aSchedule of: aBlock [
+	"Run aBlock with this schedule, which makes it fail, and open the debugger just before it does"
+
+	ILDebugging new
+		explorer: self schedule: aSchedule block: aBlock;
+		open
 ]
 
 { #category : 'settings' }
@@ -97,12 +136,21 @@ InterleavingExplorer >> initialize [
 
 { #category : 'exploring' }
 InterleavingExplorer >> isDone: aReport after: aSearch [
-	^ (stopsAtFailure and: [ aReport hasFailed ]) or: [ aSearch isComplete or: [ randomSchedules = 0 ] ]
+	^ (stopsAtFailure and: [ aReport hasFailed ]) or: [ aSearch isComplete ]
 ]
 
 { #category : 'private' }
 InterleavingExplorer >> isTimeUp [
 	^ deadline isNotNil and: [ Time microsecondClockValue > deadline ]
+]
+
+{ #category : 'accessing' }
+InterleavingExplorer >> longestTime [
+	"More than a check should ever take: the last run may begin just before the time limit, and a schedule that fails is then made shorter"
+
+	^ timeLimit
+		  ifNil: [ 1 day ]
+		  ifNotNil: [ timeLimit * 3 + 1 minute ]
 ]
 
 { #category : 'settings' }
@@ -143,9 +191,23 @@ InterleavingExplorer >> randomSchedules: anInteger [
 
 { #category : 'replaying' }
 InterleavingExplorer >> replay: aSchedule of: aBlock [
-	"Run aBlock once, with this schedule. Answer the run, whose failure says how it ended"
+	"Run aBlock once, with this schedule. Answer the run, whose failure says how it ended. Signal an InterleavingMismatch when the schedule belongs to other code"
 
 	^ self run: aBlock with: (ILReplay switches: aSchedule switches)
+]
+
+{ #category : 'exploring' }
+InterleavingExplorer >> run: aReport upTo: switches random: count [
+	| bounded |
+	(stopsAtFailure and: [ aReport hasFailed ]) ifTrue: [ ^ aReport finish ].
+	self useTime: 1 / 2.
+	bounded := ILBoundedSearch new.
+	bounded maxSwitches: switches.
+	self search: bounded upTo: maxSchedules for: aReport.
+	((self isDone: aReport after: bounded) or: [ count = 0 ]) ifFalse: [
+		self useTime: 1.
+		self search: (ILRandomSearch new seed: seed) upTo: count for: aReport ].
+	^ aReport finish
 ]
 
 { #category : 'exploring' }
@@ -177,11 +239,36 @@ InterleavingExplorer >> seed: anInteger [
 	seed := anInteger
 ]
 
+{ #category : 'replaying' }
+InterleavingExplorer >> tell: aSchedule of: aBlock [
+	"The same, and the run answered has a story. What the processes share must be known before it is told, so there may be two runs"
+
+	| run |
+	[
+	run := self newRunWith: (ILReplay switches: aSchedule switches).
+	run
+		tell;
+		run: aBlock.
+	run log hasGrown ] whileTrue.
+	^ run
+]
+
 { #category : 'settings' }
 InterleavingExplorer >> timeLimit: aDuration [
 	"Begin no other schedule after this time. The first part gets half of it. nil means no limit"
 
 	timeLimit := aDuration
+]
+
+{ #category : 'exploring' }
+InterleavingExplorer >> try: aStrategy for: aReport [
+	"Processes switch at places they share, and the first run may only just have found these"
+
+	| run |
+	[
+	run := self run: aReport block with: aStrategy.
+	aReport addRun: run.
+	run hasFailed not and: [ run log hasGrown ] ] whileTrue
 ]
 
 { #category : 'private' }

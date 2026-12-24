@@ -408,6 +408,20 @@ ILMachine >> object: anObject instVarAt: index put: value [
 	^ self signalLimit: ' writes to an object that is read-only'
 ]
 
+{ #category : 'primitives - errors' }
+ILMachine >> originOf: aCode [
+	"Where the code of a primitive is"
+
+	aCode primitive = 117 ifTrue: [
+		| names |
+		names := aCode method literalAt: 1.
+		^ '{1} of {2}' format: {
+			  names second.
+			  (names first ifNil: [ 'the virtual machine' ]) } ].
+	aCode primitive = 120 ifTrue: [ ^ 'written in C' ].
+	^ 'primitive ' , aCode primitive printString
+]
+
 { #category : 'accessing' }
 ILMachine >> place [
 	"The method the active process is in, as a schedule names it"
@@ -601,15 +615,13 @@ ILMachine >> primitiveNew: aCode [
 	^ self answer: result numArgs: count
 ]
 
-{ #category : 'primitives' }
+{ #category : 'primitives - errors' }
 ILMachine >> primitiveOutside: aCode [
 	"A plugin, or something that changes the whole image"
 
-	self signalLimit: ' calls ' , aCode method printString , (aCode primitive = 117
-			 ifTrue: [ ', which is ' , (aCode method literalAt: 1) second asString , ' of ' , ((aCode method literalAt: 1) first ifNil: [ 'the virtual machine' ]) asString ]
-			 ifFalse: [ aCode primitive = 120
-					 ifTrue: [ ', which is written in C' ]
-					 ifFalse: [ ', which is primitive ' , aCode primitive printString ] ]) , '. The library cannot control what it does'
+	self signalLimit: (' calls {1}, which is {2}. The library cannot control what it does' format: {
+			 aCode method printString.
+			 (self originOf: aCode) })
 ]
 
 { #category : 'primitives - sending' }

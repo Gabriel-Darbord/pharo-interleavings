@@ -33,7 +33,7 @@ ILAccountExample >> depositSafely: anInteger [
 	mutex critical: [ self deposit: anInteger ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'initialization' }
 ILAccountExample >> initialize [
 	super initialize.
 	balance := 0.

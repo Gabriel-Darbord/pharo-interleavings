@@ -27,13 +27,15 @@ ILLooseReplay >> chooseAmong: count in: aScheduler [
 	| next choice |
 	index > switches size ifTrue: [ ^ 0 ].
 	next := switches at: index.
-	(next process = aScheduler active label and: [ aScheduler activeStep >= next step ]) ifFalse: [ ^ 0 ].
-	choice := aScheduler candidates findFirst: [ :each |
-		          next target = (each
-				           ifNil: [ 'time' ]
-				           ifNotNil: [ each label ]) ].
+	(next process = aScheduler active label and: [ self isDue: next in: aScheduler ]) ifFalse: [ ^ 0 ].
+	choice := next choiceIn: aScheduler.
 	choice = 0 ifFalse: [ index := index + 1 ].
 	^ choice
+]
+
+{ #category : 'deciding' }
+ILLooseReplay >> isDue: aSwitch in: aScheduler [
+	^ aScheduler activeStep >= aSwitch step
 ]
 
 { #category : 'running' }

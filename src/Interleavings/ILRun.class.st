@@ -24,8 +24,9 @@ Class {
 		'failure',
 		'allowsLeftBehind',
 		'alarm',
-		'observer',
-		'outcome'
+		'outcome',
+		'story',
+		'failingContext'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -61,6 +62,7 @@ ILRun >> conclude [
 	outcome := failure
 		           ifNil: [ result printStringLimitedTo: 100 ]
 		           ifNotNil: [ failure text lines first ].
+	story ifNotNil: [ story finish: self ].
 	strategy finish: scheduler
 ]
 
@@ -85,6 +87,13 @@ ILRun >> endlessFailure [
 		  failure: #endless
 		  text: ('The run did not end after {1} steps' format: { alarm })
 		  processes: (self leftProcesses reject: [ :each | each == scheduler active ])
+]
+
+{ #category : 'accessing' }
+ILRun >> failingContext [
+	"The method under test in which an exception was signalled that nothing handled, or nil"
+
+	^ failingContext
 ]
 
 { #category : 'accessing' }
@@ -117,17 +126,16 @@ ILRun >> failure: aSymbol text: aString processes: processes [
 
 { #category : 'concluding' }
 ILRun >> failureOf: anException [
-	| isAssertion description context |
-	isAssertion := (anException isKindOf: AssertionFailure) or: [ anException isKindOf: TestResult failure ].
-	description := isAssertion
-		               ifTrue: [ 'An assertion failed: ' , (anException messageText ifNil: [ '' ]) asString ]
-		               ifFalse: [ 'Nothing handled ' , anException description ].
+	| kind context |
+	kind := self kindOf: anException.
 	context := anException signalerContext.
+	failingContext := context.
+	[ failingContext isNotNil and: [ ILFrame isSystem: failingContext ] ] whileTrue: [ failingContext := failingContext sender ].
 	^ InterleavingFailure
-		  kind: (isAssertion
-				   ifTrue: [ #assertion ]
-				   ifFalse: [ #error ])
-		  text: description
+		  kind: kind
+		  text: (kind = #assertion
+				   ifTrue: [ 'An assertion failed: {1}' format: { (anException messageText ifNil: [ '' ]) } ]
+				   ifFalse: [ 'Nothing handled {1}' format: { anException description } ])
 		  process: scheduler active name
 		  place: (context ifNotNil: [ (ILFrame framesOf: context) last place ])
 ]
@@ -153,6 +161,16 @@ ILRun >> initialize [
 	super initialize.
 	alarm := 100000.
 	allowsLeftBehind := false
+]
+
+{ #category : 'concluding' }
+ILRun >> kindOf: anException [
+	"SUnit says which exceptions stand for a failed or a skipped test"
+
+	(anException isKindOf: AssertionFailure) ifTrue: [ ^ #assertion ].
+	(anException isKindOf: TestResult failure) ifTrue: [ ^ #assertion ].
+	(anException isKindOf: TestResult skip) ifTrue: [ ^ #skip ].
+	^ #error
 ]
 
 { #category : 'concluding' }
@@ -185,6 +203,13 @@ ILRun >> machine [
 ]
 
 { #category : 'running' }
+ILRun >> newLog [
+	^ story
+		  ifNil: [ ILAccessLog new ]
+		  ifNotNil: [ ILStoryLog new story: story machine: machine; yourself ]
+]
+
+{ #category : 'running' }
 ILRun >> newMain: aBlock [
 	"The process must not know the test that SUnit runs now, or SUnit would watch the processes it starts"
 
@@ -193,13 +218,6 @@ ILRun >> newMain: aBlock [
 	^ process
 		  name: 'main';
 		  yourself
-]
-
-{ #category : 'accessing' }
-ILRun >> observer: anObject [
-	"Told of each switch"
-
-	observer := anObject
 ]
 
 { #category : 'accessing' }
@@ -213,11 +231,11 @@ ILRun >> outcome [
 ILRun >> prepare: aBlock [
 	| holder |
 	changes := ILChanges new.
-	log := ILAccessLog new library: library; yourself.
+	machine ifNil: [ machine := ILMachine new ].
+	log := self newLog library: library; yourself.
 	scheduler := ILScheduler new.
-	machine := ILMachine new.
 	scheduler machine: machine library: library log: log changes: changes.
-	scheduler strategy: strategy; observer: observer.
+	scheduler strategy: strategy; observer: story.
 	machine library: library scheduler: scheduler log: log changes: changes.
 	machine alarm: alarm.
 	library beginRun: scheduler.
@@ -225,6 +243,12 @@ ILRun >> prepare: aBlock [
 	holder := Array new: 1.
 	main := self newMain: [ holder at: 1 put: aBlock value ].
 	result := holder
+]
+
+{ #category : 'printing' }
+ILRun >> printOn: aStream [
+	failure ifNotNil: [ ^ aStream print: failure ].
+	aStream << 'No failure. The block answered '; print: outcome
 ]
 
 { #category : 'accessing' }
@@ -242,9 +266,7 @@ ILRun >> run: aBlock [
 	[
 	scheduler start: main.
 	machine run.
-	self conclude ] ensure: [
-		changes undo.
-		library endRun ]
+	self conclude ] ensure: [ self undo ]
 ]
 
 { #category : 'accessing' }
@@ -252,9 +274,51 @@ ILRun >> scheduler [
 	^ scheduler
 ]
 
+{ #category : 'running' }
+ILRun >> stop: aBlock when: aCondition [
+	"Run aBlock until the machine is where aCondition tells it to stop, and leave everything as it is there. Whoever calls me has to send `undo` in the end. Answer the process that goes on there, or nil when the run did not come to this place"
+
+	self watch.
+	self prepare: aBlock.
+	aCondition value: machine.
+	scheduler start: main.
+	machine run.
+	scheduler release.
+	library endRun.
+	machine isStopped ifFalse: [
+		self undo.
+		^ nil ].
+	^ scheduler active process
+]
+
+{ #category : 'accessing' }
+ILRun >> story [
+	^ story
+]
+
 { #category : 'accessing' }
 ILRun >> switches [
 	"The schedule of this run"
 
 	^ scheduler trace asArray
+]
+
+{ #category : 'settings' }
+ILRun >> tell [
+	"Keep what happens, to tell it afterwards. This takes much longer"
+
+	story := ILStory new
+]
+
+{ #category : 'running' }
+ILRun >> undo [
+	changes undo.
+	library endRun
+]
+
+{ #category : 'settings' }
+ILRun >> watch [
+	"Let the machine remember the last steps, and stop where it is told to"
+
+	machine := ILWatchingMachine new
 ]

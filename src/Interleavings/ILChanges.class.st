@@ -17,7 +17,7 @@ Class {
 	#tag : 'Memory'
 }
 
-{ #category : 'recording' }
+{ #category : 'initialization' }
 ILChanges >> initialize [
 
 	super initialize.

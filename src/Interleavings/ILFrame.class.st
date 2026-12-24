@@ -35,10 +35,16 @@ ILFrame class >> framesOf: aContext [
 
 { #category : 'testing' }
 ILFrame class >> isSystem: aContext [
+	^ self isSystemCode: aContext compiledCode
+]
+
+{ #category : 'testing' }
+ILFrame class >> isSystemCode: aCompiledCode [
 	"Whether the code belongs to Pharo, or to this library"
 
 	| package |
-	package := aContext compiledCode method package ifNil: [ ^ false ].
+	package := aCompiledCode method package ifNil: [ ^ false ].
+	package name = 'Interleavings' ifTrue: [ ^ true ].
 	^ #( 'Kernel' 'Collections' 'System' 'Announcements' 'InterruptedDelay' 'SUnit' ) anySatisfy: [ :each | package name beginsWith: each ]
 ]
 
@@ -89,6 +95,11 @@ ILFrame >> findCode: aContext [
 	code := self oneLineOf: (((statement isKindOf: node class) or: [ statement isNil or: [ statement sourceCode size > 100 or: [ statement sourceCode includes: Character cr ] ] ])
 			         ifTrue: [ node ]
 			         ifFalse: [ statement ])
+]
+
+{ #category : 'testing' }
+ILFrame >> isSystem [
+	^ self class isSystemCode: compiled
 ]
 
 { #category : 'accessing' }

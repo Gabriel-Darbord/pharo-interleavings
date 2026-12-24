@@ -77,6 +77,21 @@ InterleavingExplorerTest >> testDeadlockOfTwoMutexes [
 ]
 
 { #category : 'tests' }
+InterleavingExplorerTest >> testDeadlockSaysWhoWaitsForWhom [
+
+	| report |
+	report := InterleavingExplorer new check: [
+			          | a b |
+			          a := Mutex new.
+			          b := Mutex new.
+			          {
+				          [ a critical: [ b critical: [ ] ] ].
+				          [ b critical: [ a critical: [ ] ] ] } inParallel ].
+	self assert: (report failure text includesSubstring: 'process 1 waits for a mutex that process 2 holds').
+	self assert: (report failure text includesSubstring: 'process 2 waits for a mutex that process 1 holds')
+]
+
+{ #category : 'tests' }
 InterleavingExplorerTest >> testLimitNamesThePlace [
 	self should: [ InterleavingExplorer new check: [ FileSystem workingDirectory entries size ] ] raise: InterleavingLimit
 ]
@@ -159,6 +174,65 @@ InterleavingExplorerTest >> testSameSeedSameSchedules [
 			              seed: 42;
 			              check: (self deposit: 3)) found ].
 	self assert: schedules first equals: schedules last
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testScheduleCanBeKept [
+	| report schedule |
+	report := InterleavingExplorer new check: (self deposit: 2).
+	schedule := Smalltalk compiler evaluate: report schedule printString.
+	self assert: schedule equals: report schedule.
+	self assert: (InterleavingExplorer new replay: schedule of: (self deposit: 2)) hasFailed
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testShorterSchedule [
+	"One switch is enough to lose a deposit, however many processes there are"
+
+	| report |
+	report := InterleavingExplorer new
+		          maxSwitches: 0;
+		          check: (self deposit: 4).
+	self assert: report found size > 1.
+	self assert: report schedule size equals: 1
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testStoryNamesTheLines [
+
+	| report text |
+	report := InterleavingExplorer new check: (self deposit: 2).
+	text := report printString.
+	self assert: (text includesSubstring: 'ILAccountExample>>#deposit:, line 2: self balance').
+	self assert: (text includesSubstring: 'reads balance of an ILAccountExample: 0').
+	self assert: (text includesSubstring: 'IS INTERRUPTED before ILAccountExample>>#balance:')
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testTerminationAtEachStep [
+	"The money is lost when the process is terminated before it writes"
+
+	| account report |
+	report := InterleavingExplorer new
+		          checkTermination: [
+			          account := ILAccountExample new.
+			          account deposit: 1 ]
+		          then: [ account isNil or: [ account balance = 1 ] ].
+	self assert: report failure kind equals: #assertion.
+	self assert: report schedule size equals: 1.
+	self assert: report schedule switches first target equals: 'main'
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testTerminationLeavesTheMutexFree [
+	| account report |
+	report := InterleavingExplorer new
+		          checkTermination: [
+			          account := ILAccountExample new.
+			          account depositSafely: 1 ]
+		          then: [ account ifNotNil: [ account depositSafely: 1 ] ].
+	self assert: report failure isNil.
+	self assert: report coverage equals: 'all schedules with at most 1 switch'
 ]
 
 { #category : 'tests' }

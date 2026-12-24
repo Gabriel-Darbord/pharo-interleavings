@@ -40,7 +40,9 @@ Class {
 		'sliceLimit',
 		'switchedAt',
 		'cutShort',
-		'enteredAt'
+		'enteredAt',
+		'isInterrupting',
+		'isExpiring'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -207,6 +209,7 @@ ILScheduler >> expireNextDelay [
 
 	clock := clock max: (delayScheduler instVarAt: activeDelayIndex) resumptionTick.
 	clockReads := 0.
+	isExpiring := true.
 	log current: timer.
 	log writeLocation: clockLocation.
 	active ifNotNil: [ log current: active ].
@@ -257,7 +260,7 @@ ILScheduler >> initialize [
 	semaphores := IdentityDictionary new.
 	semaphoreHash := clockReads := skips := switchedAt := enteredAt := lateTimers := 0.
 	clock := self class startOfTime.
-	arrived := cutsSpins := cutShort := false.
+	arrived := cutsSpins := cutShort := isInterrupting := isExpiring := false.
 	sliceLimit := 10000.
 	trace := OrderedCollection new.
 	yields := Smalltalk vm processPreemptionYields.
@@ -278,6 +281,20 @@ ILScheduler >> interruptActive [
 	yields
 		ifTrue: [ self add: active process toEndOf: self readyList ]
 		ifFalse: [ self add: active process toStartOf: self readyList ]
+]
+
+{ #category : 'accessing' }
+ILScheduler >> isExpiring [
+	"Whether the process of the delays gets its turn because a delay is over"
+
+	^ isExpiring
+]
+
+{ #category : 'accessing' }
+ILScheduler >> isInterrupting [
+	"Whether the active process loses its turn without having asked for it"
+
+	^ isInterrupting
 ]
 
 { #category : 'time' }
@@ -367,10 +384,8 @@ ILScheduler >> offerChoice [
 
 { #category : 'semaphores' }
 ILScheduler >> outsider: aSemaphore [
-
 	(aSemaphore instVarAt: 1) ifNotNil: [ :waiting |
-			InterleavingLimit signal:
-				'a process that the library does not control, ' , waiting name asString , ', waits for a semaphore the test uses' ].
+		InterleavingLimit signal: ('a process that the library does not control, {1}, waits for a semaphore the test uses' format: { waiting name }) ].
 	^ ILSemaphore new
 		  semaphore: aSemaphore list: Semaphore new id: (library nameOfOutsider: aSemaphore);
 		  yourself
@@ -402,6 +417,7 @@ ILScheduler >> preempt [
 	"Something of higher priority interrupted the active process. Whatever it was, the first of the list goes on after it"
 
 	self add: active process toEndOf: self readyList.
+	isInterrupting := true.
 	self transferTo: self nextReady
 ]
 
@@ -464,6 +480,14 @@ ILScheduler >> register: aProcess id: anInteger [
 	^ self add: (ILProcess on: aProcess id: anInteger index: processes size + 1)
 ]
 
+{ #category : 'switching' }
+ILScheduler >> release [
+	"Hand the processes over to Pharo, each of them suspended or waiting for its semaphore"
+
+	self leaveActive.
+	lists do: [ :each | [ (each instVarAt: 1) isNil ] whileFalse: [ (self removeFirstOf: each) instVarAt: 4 put: nil ] ]
+]
+
 { #category : 'lists' }
 ILScheduler >> remove: aProcess from: aList [
 	"Answer whether aProcess was there"
@@ -506,6 +530,7 @@ ILScheduler >> resume: aProcess [
 	| known |
 	known := self known: aProcess.
 	((aProcess instVarAt: 2) isKindOf: Context) ifFalse: [ ^ false ].
+	log note: #resumes of: known name.
 	log disturb: known.
 	log beVisible.
 	active mix: 3.
@@ -516,8 +541,7 @@ ILScheduler >> resume: aProcess [
 
 { #category : 'semaphores' }
 ILScheduler >> semaphoreFor: aSemaphore [
-
-	^ semaphores at: aSemaphore ifAbsent: [ semaphores at: aSemaphore put: (self outsider: aSemaphore) ]
+	^ semaphores at: aSemaphore ifAbsentPut: [ self outsider: aSemaphore ]
 ]
 
 { #category : 'accessing' }
@@ -545,6 +569,7 @@ ILScheduler >> signal: aSemaphore [
 
 	| known |
 	known := self semaphoreFor: aSemaphore.
+	log note: #signals of: aSemaphore.
 	log beVisible.
 	active mix: 2.
 	self signal: known by: active.
@@ -651,13 +676,14 @@ ILScheduler >> suspend: aProcess [
 	list := aProcess instVarAt: 4.
 	list ifNil: [ ^ nil ].
 	known := self known: aProcess.
+	log note: #suspends of: known name.
 	log disturb: known.
 	log beVisible.
 	active mix: 7.
 	(self remove: aProcess from: list) ifFalse: [ ^ nil ].
 	aProcess instVarAt: 4 put: nil.
 	semaphores do: [ :each |
-			(each notNil and: [ each list == list ]) ifTrue: [
+			(each isNotNil and: [ each list == list ]) ifTrue: [
 					self changed: each.
 					list := each semaphore ] ].
 	self updateMachine.
@@ -700,7 +726,9 @@ ILScheduler >> take: choice of: others [
 					  ifNil: [ 'time' ]
 					  ifNotNil: [ :process | process label ]);
 			 yourself).
-	choice > others ifTrue: [ ^ self expireNextDelay ].
+	choice > others ifTrue: [
+		isInterrupting := true.
+		^ self expireNextDelay ].
 	skips := choice - 1.
 	self preempt
 ]
@@ -735,6 +763,7 @@ ILScheduler >> transferTo: anILProcess [
 	process instVarAt: 4 put: nil.
 	processor instVarAt: 2 put: process.
 	observer ifNotNil: [ observer switchFrom: active to: anILProcess in: self ].
+	isInterrupting := isExpiring := false.
 	active := anILProcess.
 	switchedAt := enteredAt := machine points.
 	log current: anILProcess.
@@ -749,7 +778,7 @@ ILScheduler >> updateMachine [
 	machine
 		logging: processes size > 1
 		concurrent:
-		(skips > 0 or: [ (self readyList instVarAt: 1) notNil or: [ self isTimerPending or: [ (active progressFor: log) isShared ] ] ])
+		(skips > 0 or: [ (self readyList instVarAt: 1) isNotNil or: [ self isTimerPending or: [ (active progressFor: log) isShared ] ] ])
 ]
 
 { #category : 'primitives' }
@@ -757,6 +786,7 @@ ILScheduler >> wait: aSemaphore [
 
 	| known |
 	known := self semaphoreFor: aSemaphore.
+	log note: #'waits for' of: aSemaphore.
 	log beVisible.
 	active mix: 1.
 	known excessSignals > 0 ifTrue: [
@@ -781,6 +811,7 @@ ILScheduler >> wake: anILProcess [
 
 { #category : 'primitives' }
 ILScheduler >> yield [
+	log note: #yields of: nil.
 	log beVisible.
 	active mix: 5.
 	(self readyList instVarAt: 1) ifNil: [ ^ self ].
