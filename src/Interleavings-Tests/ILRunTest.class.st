@@ -338,6 +338,23 @@ ILRunTest >> testTerminate [
 ]
 
 { #category : 'tests' }
+ILRunTest >> testTerminateInCriticalOfEnsureBlock [
+	"Pharo ends the ensure: block of a process that waits for a semaphore. It then goes on after critical:, which has no answer"
+
+	self assertAsInPharo: [
+			| semaphore trace process |
+			semaphore := Semaphore new.
+			trace := 0.
+			process := [
+				           [ ] ensure: [
+						           semaphore critical: [ trace := trace + 1 ].
+						           trace := trace + 10 ] ] forkAt: Processor activePriority + 1.
+			process terminate.
+			semaphore signal.
+			trace ]
+]
+
+{ #category : 'tests' }
 ILRunTest >> testTimeouts [
 	self
 		assertAsInPharo: [ Semaphore new waitTimeoutMilliseconds: 5 ];

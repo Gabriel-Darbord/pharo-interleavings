@@ -237,6 +237,15 @@ ILMachine >> compiledCode [
 	^ context compiledCode
 ]
 
+{ #category : 'sending' }
+ILMachine >> completeStackOf: aContext [
+	"When Pharo terminates a process that waits in critical:, it may let it go on after the ensure: there, although nothing answered. The bytecode that drops the answer then drops the last temporary variable. The virtual machine still finds it in memory, but a context forgets what is above its stack. An answer to drop has the same effect"
+
+	| place |
+	place := aContext pc ifNil: [ ^ self ].
+	((code selectors at: place) == #pop: and: [ aContext stackPtr = aContext method numTemps ]) ifTrue: [ aContext push: nil ]
+]
+
 { #category : 'accessing' }
 ILMachine >> context [
 	^ context
@@ -1085,11 +1094,12 @@ ILMachine >> returnTo: aContext [
 
 	(depth > 0 and: [ (callers at: depth - 1) == aContext ])
 		ifTrue: [
-			code := callers at: depth.
-			depth := depth - 2 ]
+				code := callers at: depth.
+				depth := depth - 2 ]
 		ifFalse: [
-			code := library codeFor: aContext compiledCode.
-			depth := 0 ].
+				code := library codeFor: aContext compiledCode.
+				depth := 0.
+				self completeStackOf: aContext ].
 	context := aContext.
 	receiver := aContext receiver.
 	selectors := code selectors.
