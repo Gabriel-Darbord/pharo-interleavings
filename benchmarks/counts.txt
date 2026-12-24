@@ -1,0 +1,19 @@
+program                      schedules  end states
+counter, 2 threads                   4           2
+counter, 3 threads                  27           3
+counter, 2 threads twice            34           3
+account_bad                          5           2
+account_ok                           5           1
+bluetooth_driver_bad                 8           5
+bluetooth_driver corrected           6           2
+deadlock01_bad                       3           2
+deadlock01 corrected                 2           1
+lazy01_bad                           6           2
+lazy01_ok                            6           1
+reorder_3_bad                       17           2
+reorder_3 corrected                  6           1
+stateful01_ok                        4           1
+token_ring_bad                      17           7
+token_ring corrected                 4           1
+twostage_bad                         3           2
+twostage corrected                   2           1

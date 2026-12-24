@@ -1,0 +1,12 @@
+SmalltalkCISpec {
+  #loading : [
+    SCIMetacelloLoadSpec {
+      #baseline : 'Interleavings',
+      #directory : 'src',
+      #load : [ 'Core', 'Tests' ]
+    }
+  ],
+  #testing : {
+    #packages : [ 'Interleavings-Tests', 'Interleavings-Benchmarks' ]
+  }
+}
