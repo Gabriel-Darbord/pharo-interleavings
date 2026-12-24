@@ -17,7 +17,8 @@ Class {
 		'outsideNames',
 		'allowedModules',
 		'sharedLocations',
-		'insiderClasses'
+		'insiderClasses',
+		'outsiderCount'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -129,7 +130,8 @@ ILLibrary >> initialize [
 	lookups := IdentityDictionary new.
 	traps := IdentityDictionary new.
 	sharedLocations := Set new.
-	outsideNames := IdentityDictionary new.
+	outsideNames := WeakIdentityKeyDictionary new.
+	outsiderCount := 0.
 	insiderClasses := IdentityDictionary new.
 	allowedModules := Set new.
 	self initializeBindings.
@@ -183,7 +185,7 @@ ILLibrary >> isInsider: aClass [
 ILLibrary >> nameOfOutsider: anObject [
 	"A number for an object that existed before the runs, the same in each of them"
 
-	^ outsideNames at: anObject ifAbsentPut: [ outsideNames size + 1 ]
+	^ outsideNames at: anObject ifAbsentPut: [ outsiderCount := outsiderCount + 1 ]
 ]
 
 { #category : 'accessing' }
@@ -197,6 +199,11 @@ ILLibrary >> sharedLocations [
 	"The keys of the locations that several processes were seen to use, with nothing to order them"
 
 	^ sharedLocations
+]
+
+{ #category : 'accessing' }
+ILLibrary >> sharedLocations: aSet [
+	sharedLocations := aSet
 ]
 
 { #category : 'accessing' }

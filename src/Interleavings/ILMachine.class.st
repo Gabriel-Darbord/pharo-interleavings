@@ -87,12 +87,13 @@ ILMachine class >> primitiveGroups [
 		  (#primitivePure: -> ((1 to: 59) asArray , #( 62 68 76 79 110 111 112 130 131 142 149 159 163 164 169 170 171 175 176 180 181 183 184 195 196 197 210 211 212 214
 		   215 254 ))).
 		  (#primitiveNew: -> #( 70 71 )).
+		  (#primitiveCopy: -> #( 148 )).
 		  (#primitiveFails: -> #( 19 172 185 186 187 198 199 )).
 		  (#primitiveRead: -> #( 60 63 143 165 )).
 		  (#primitiveWrite: -> #( 61 64 144 166 )).
 		  (#primitiveReadSlot: -> #( 73 173 )).
 		  (#primitiveWriteSlot: -> #( 74 174 )).
-		  (#primitiveReadAll: -> #( 132 148 156 158 168 )).
+		  (#primitiveReadAll: -> #( 132 156 158 168 )).
 		  (#primitiveIdentityHash: -> #( 75 )).
 		  (#primitiveReplace: -> #( 105 )).
 		  (#primitiveFill: -> #( 145 )).
@@ -225,6 +226,13 @@ ILMachine >> cannotReturn: anObject [
 { #category : 'arithmetic' }
 ILMachine >> classOf: aSend [
 	context push: context pop class
+]
+
+{ #category : 'accessing' }
+ILMachine >> compiledCode [
+	"What the active process runs"
+
+	^ context compiledCode
 ]
 
 { #category : 'accessing' }
@@ -404,11 +412,7 @@ ILMachine >> object: anObject instVarAt: index put: value [
 ILMachine >> place [
 	"The method the active process is in, as a schedule names it"
 
-	| method |
-	method := context compiledCode.
-	^ method isCompiledBlock
-		  ifTrue: [ '[] in ' , method method printString ]
-		  ifFalse: [ method printString ]
+	^ ILFrame placeOf: context compiledCode
 ]
 
 { #category : 'accessing' }
@@ -497,6 +501,15 @@ ILMachine >> primitiveClock: aCode [
 	^ self answer: time numArgs: aCode numArgs
 ]
 
+{ #category : 'primitives - elements' }
+ILMachine >> primitiveCopy: aCode [
+
+	self readAll: (self argument: 0 of: 0).
+	(self primitivePure: aCode) ifFalse: [ ^ false ].
+	log create: context top.
+	^ true
+]
+
 { #category : 'primitives - sending' }
 ILMachine >> primitiveExecuteMethod: aCode [
 	| count target arguments method |
@@ -583,6 +596,7 @@ ILMachine >> primitiveNew: aCode [
 	class := self argument: 0 of: count.
 	result := self receiver: class tryPrimitive: aCode primitive withArguments: (self argumentsOf: count).
 	result == self ifTrue: [ ^ false ].
+	log create: result.
 	(library isInsider: class) ifTrue: [ scheduler adopt: result ].
 	^ self answer: result numArgs: count
 ]
@@ -808,7 +822,7 @@ ILMachine >> primitiveYield: aCode [
 
 { #category : 'pushing' }
 ILMachine >> pushArrayOf: size [
-	context push: (self popArguments: size)
+	context push: (log create: (self popArguments: size))
 ]
 
 { #category : 'pushing' }
@@ -852,7 +866,7 @@ ILMachine >> pushLiteralVariable: aBinding [
 
 { #category : 'pushing' }
 ILMachine >> pushNewArray: size [
-	context push: (Array new: size)
+	context push: (log create: (Array new: size))
 ]
 
 { #category : 'pushing' }

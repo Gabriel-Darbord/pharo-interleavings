@@ -25,7 +25,7 @@ Class {
 		'allowsLeftBehind',
 		'alarm',
 		'observer',
-		'started'
+		'outcome'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -57,7 +57,11 @@ ILRun >> conclude [
 
 	result := result at: 1.
 	failure := self findFailure.
-	scheduler cutShort ifFalse: [ strategy finish: scheduler ]
+	scheduler cutShort ifTrue: [ ^ self ].
+	outcome := failure
+		           ifNil: [ result printStringLimitedTo: 100 ]
+		           ifNotNil: [ failure text lines first ].
+	strategy finish: scheduler
 ]
 
 { #category : 'concluding' }
@@ -180,11 +184,29 @@ ILRun >> machine [
 	^ machine
 ]
 
+{ #category : 'running' }
+ILRun >> newMain: aBlock [
+	"The process must not know the test that SUnit runs now, or SUnit would watch the processes it starts"
+
+	| process |
+	DefaultExecutionEnvironment beActiveDuring: [ process := aBlock newProcess ].
+	^ process
+		  name: 'main';
+		  yourself
+]
+
 { #category : 'accessing' }
 ILRun >> observer: anObject [
 	"Told of each switch"
 
 	observer := anObject
+]
+
+{ #category : 'accessing' }
+ILRun >> outcome [
+	"What the block answered, printed before the run was undone, or how it failed"
+
+	^ outcome
 ]
 
 { #category : 'running' }
@@ -201,8 +223,7 @@ ILRun >> prepare: aBlock [
 	library beginRun: scheduler.
 	strategy start: scheduler.
 	holder := Array new: 1.
-	main := [ holder at: 1 put: aBlock value ] newProcess.
-	main name: 'main'.
+	main := self newMain: [ holder at: 1 put: aBlock value ].
 	result := holder
 ]
 

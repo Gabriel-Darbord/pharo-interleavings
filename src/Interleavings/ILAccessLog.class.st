@@ -43,6 +43,14 @@ ILAccessLog >> beginStep [
 ]
 
 { #category : 'recording' }
+ILAccessLog >> create: anObject [
+	"The current process made anObject. Its name comes from there, so that it does not depend on who uses it first. Answer it"
+
+	records at: anObject put: current nextKey.
+	^ anObject
+]
+
+{ #category : 'recording' }
 ILAccessLog >> current: anILProcess [
 
 	current := anILProcess
@@ -111,7 +119,8 @@ ILAccessLog >> observe: anILProcess [
 				self beVisible.
 				current
 					mix: anILProcess hash;
-					join: anILProcess clocks ]
+					join: anILProcess clocks.
+				anILProcess tick ]
 ]
 
 { #category : 'recording' }
@@ -144,8 +153,10 @@ ILAccessLog >> readShared: aLocation [
 
 { #category : 'recording' }
 ILAccessLog >> recordOf: anObject [
-
-	^ records at: anObject ifAbsent: [ records at: anObject put: (ILRecord key: current nextKey) ]
+	| known |
+	known := records at: anObject ifAbsent: [ library nameOfOutsider: anObject ].
+	known isInteger ifFalse: [ ^ known ].
+	^ records at: anObject put: (ILRecord key: known)
 ]
 
 { #category : 'recording' }

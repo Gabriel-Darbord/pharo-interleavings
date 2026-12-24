@@ -1,0 +1,74 @@
+"
+I am the order in which the processes of a test ran: the places where one was interrupted and another one went on. Everything between two switches follows from the rules of Pharo.
+
+I print as an expression that makes me again, to be kept in a test:
+
+```smalltalk
+InterleavingSchedule fromArray: #( #( 131 1 'Account>>#deposit:' ) )
+```
+
+Each element holds the number of steps of the run before the switch, which of the others got the turn, and the method that was interrupted. A schedule belongs to the code it was found with: when that has changed, playing it signals an `InterleavingMismatch`.
+"
+Class {
+	#name : 'InterleavingSchedule',
+	#superclass : 'Object',
+	#instVars : [
+		'switches'
+	],
+	#category : 'Interleavings-Core',
+	#package : 'Interleavings',
+	#tag : 'Core'
+}
+
+{ #category : 'instance creation' }
+InterleavingSchedule class >> fromArray: anArray [
+	^ self switches: (anArray collect: [ :each | ILSwitch fromArray: each ])
+]
+
+{ #category : 'instance creation' }
+InterleavingSchedule class >> switches: aCollection [
+	^ self new
+		  switches: aCollection asArray;
+		  yourself
+]
+
+{ #category : 'accessing' }
+InterleavingSchedule >> = anObject [
+	self == anObject ifTrue: [ ^ true ].
+	^ self species == anObject species and: [ switches = anObject switches ]
+]
+
+{ #category : 'accessing' }
+InterleavingSchedule >> asArray [
+	^ switches collect: [ :each | each asArray ]
+]
+
+{ #category : 'accessing' }
+InterleavingSchedule >> hash [
+	^ switches hash
+]
+
+{ #category : 'accessing' }
+InterleavingSchedule >> printOn: aStream [
+	aStream
+		<< self class name;
+		<< ' fromArray: ';
+		print: self asArray
+]
+
+{ #category : 'accessing' }
+InterleavingSchedule >> size [
+	"How many times a process is interrupted"
+
+	^ switches size
+]
+
+{ #category : 'accessing' }
+InterleavingSchedule >> switches [
+	^ switches
+]
+
+{ #category : 'accessing' }
+InterleavingSchedule >> switches: anArray [
+	switches := anArray
+]

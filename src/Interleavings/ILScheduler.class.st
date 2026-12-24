@@ -39,7 +39,8 @@ Class {
 		'observer',
 		'sliceLimit',
 		'switchedAt',
-		'cutShort'
+		'cutShort',
+		'enteredAt'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -57,6 +58,13 @@ ILScheduler class >> startOfTime [
 ILScheduler >> active [
 
 	^ active
+]
+
+{ #category : 'accessing' }
+ILScheduler >> activeStep [
+	"How many places where processes can switch the active process went through"
+
+	^ active steps + machine points - enteredAt
 ]
 
 { #category : 'processes' }
@@ -109,10 +117,25 @@ ILScheduler >> atSwitchPoint [
 	(strategy insistsAt: machine points) ifTrue: [ ^ self offerChoice ].
 	offers ifFalse: [ ^ self ].
 	arrived := false.
-	active rereads > 3 ifTrue: [
+	(active isTurningAt: machine suspendContext) ifTrue: [
 			cutsSpins := true.
 			^ self ].
 	self offerChoice
+]
+
+{ #category : 'deciding' }
+ILScheduler >> candidates [
+	"Those who could get the turn now, in the order of the choices: the processes that wait for their turn at the priority of the active one, then nil for the time"
+
+	| found each |
+	found := OrderedCollection new.
+	yields ifTrue: [
+		each := self readyList instVarAt: 1.
+		[ each isNil ] whileFalse: [
+			found add: (processes at: each).
+			each := each instVarAt: 1 ] ].
+	self isTimerPending ifTrue: [ found add: nil ].
+	^ found
 ]
 
 { #category : 'semaphores' }
@@ -127,6 +150,11 @@ ILScheduler >> changed: anILSemaphore [
 			each := each instVarAt: 1 ].
 	semaphoreHash := ILProcess add: semaphoreHash - anILSemaphore hash to: hash.
 	anILSemaphore hash: hash
+]
+
+{ #category : 'accessing' }
+ILScheduler >> code [
+	^ machine compiledCode
 ]
 
 { #category : 'deciding' }
@@ -168,7 +196,9 @@ ILScheduler >> endSlice [
 	"No process keeps the processor for ever: sooner or later something interrupts it"
 
 	switchedAt := machine points.
-	(self readyList instVarAt: 1) ifNotNil: [ self preempt ]
+	(self readyList instVarAt: 1) ifNil: [ ^ self ].
+	strategy gaveWay: active.
+	self preempt
 ]
 
 { #category : 'time' }
@@ -184,6 +214,13 @@ ILScheduler >> expireNextDelay [
 	self signalTimer
 ]
 
+{ #category : 'accessing' }
+ILScheduler >> hasLateTimers [
+	"Whether something still used delays long after the test ended, and was stopped"
+
+	^ lateTimers > 100
+]
+
 { #category : 'switching' }
 ILScheduler >> idle [
 	"No process can go on. Time passes until the next delay expires, if there is one"
@@ -192,7 +229,8 @@ ILScheduler >> idle [
 	self isTimerPending ifFalse: [ ^ machine stop ].
 	main hasEnded ifTrue: [
 		lateTimers := lateTimers + 1.
-		lateTimers > 100 ifTrue: [ ^ machine stop ] ].
+		self hasLateTimers ifTrue: [ ^ machine stop ] ].
+	active steps: self activeStep.
 	active := nil.
 	self expireNextDelay
 ]
@@ -217,7 +255,7 @@ ILScheduler >> initialize [
 	super initialize.
 	processes := IdentityDictionary new.
 	semaphores := IdentityDictionary new.
-	semaphoreHash := clockReads := skips := switchedAt := lateTimers := 0.
+	semaphoreHash := clockReads := skips := switchedAt := enteredAt := lateTimers := 0.
 	clock := self class startOfTime.
 	arrived := cutsSpins := cutShort := false.
 	sliceLimit := 10000.
@@ -628,9 +666,13 @@ ILScheduler >> suspend: aProcess [
 
 { #category : 'primitives' }
 ILScheduler >> suspendActive [
+	"The last thing a process does in its life is to suspend itself, with no sender left"
 
+	| known |
+	known := active.
+	(log visible not and: [ machine context sender isNil ]) ifTrue: [ strategy ended: known ].
 	log beVisible.
-	active mix: 6.
+	known mix: 6.
 	self switchToNext
 ]
 
@@ -651,7 +693,13 @@ ILScheduler >> switchToNext [
 ILScheduler >> take: choice of: others [
 	"The processes before the one chosen each have to do one step: the virtual machine never interrupts a process that has just got its turn"
 
-	trace add: (ILSwitch point: machine points choice: choice place: machine place).
+	trace add: ((ILSwitch point: machine points choice: choice code: machine compiledCode)
+			 process: active label
+			 step: self activeStep
+			 target: ((self candidates at: choice)
+					  ifNil: [ 'time' ]
+					  ifNotNil: [ :process | process label ]);
+			 yourself).
 	choice > others ifTrue: [ ^ self expireNextDelay ].
 	skips := choice - 1.
 	self preempt
@@ -682,12 +730,13 @@ ILScheduler >> transferTo: anILProcess [
 
 	| process |
 	self leaveActive.
+	active ifNotNil: [ active steps: self activeStep ].
 	process := anILProcess process.
 	process instVarAt: 4 put: nil.
 	processor instVarAt: 2 put: process.
 	observer ifNotNil: [ observer switchFrom: active to: anILProcess in: self ].
 	active := anILProcess.
-	switchedAt := machine points.
+	switchedAt := enteredAt := machine points.
 	log current: anILProcess.
 	machine resumeContext: (process instVarAt: 2).
 	self updateMachine
@@ -732,10 +781,10 @@ ILScheduler >> wake: anILProcess [
 
 { #category : 'primitives' }
 ILScheduler >> yield [
-
 	log beVisible.
 	active mix: 5.
 	(self readyList instVarAt: 1) ifNil: [ ^ self ].
+	strategy gaveWay: active.
 	self add: active process toEndOf: self readyList.
 	self switchToNext
 ]

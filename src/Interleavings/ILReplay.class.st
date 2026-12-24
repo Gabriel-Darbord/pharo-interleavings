@@ -28,8 +28,8 @@ ILReplay >> chooseAmong: count in: aScheduler [
 	(self insistsAt: aScheduler point) ifFalse: [ ^ 0 ].
 	next := switches at: index.
 	index := index + 1.
-	next place = aScheduler place ifFalse: [
-		self mismatch: aScheduler place , ' is where the run is at step ' , next point printString , ', and the schedule says ' , next place ].
+	(next isAt: aScheduler code) ifFalse: [
+		self mismatch: ('at step {1} the run is in {2}, and the schedule says {3}' format: { next point. aScheduler place. next place }) ].
 	next choice > count ifTrue: [ self mismatch: 'there is nobody to give the turn to in ' , next place ].
 	^ next choice
 ]

@@ -23,7 +23,9 @@ Class {
 		'record',
 		'recordCount',
 		'lastReads',
-		'label'
+		'label',
+		'steps',
+		'stands'
 	],
 	#category : 'Interleavings-Machine',
 	#package : 'Interleavings',
@@ -183,6 +185,19 @@ ILProcess >> isReady [
 ]
 
 { #category : 'accessing' }
+ILProcess >> isTurningAt: aContext [
+	"Whether I am in a loop where I look again and again at what I know. I stand where I stood before, with the same values, or this has gone on for long"
+
+	| stand |
+	rereads <= 3 ifTrue: [ ^ false ].
+	rereads > 30 ifTrue: [ ^ true ].
+	stand := self standAt: aContext.
+	(stands includes: stand) ifTrue: [ ^ true ].
+	stands add: stand.
+	^ false
+]
+
+{ #category : 'accessing' }
 ILProcess >> join: anArray [
 	"What the owner of anArray knew, I know too"
 
@@ -315,7 +330,8 @@ ILProcess >> rereads [
 { #category : 'accessing' }
 ILProcess >> rereads: anInteger [
 
-	rereads := anInteger
+	rereads := anInteger.
+	anInteger = 0 ifTrue: [ stands := Set new ]
 ]
 
 { #category : 'accessing' }
@@ -327,9 +343,35 @@ ILProcess >> setProcess: aProcess id: anInteger index: anIndex [
 	hash := anInteger.
 	clocks := Array new: anIndex withAll: 0.
 	clocks at: anIndex put: 1.
-	idle := children := recordCount := rereads := 0.
+	idle := children := recordCount := rereads := steps := 0.
 	ended := started := false.
 	lastReads := IdentityDictionary new
+]
+
+{ #category : 'accessing' }
+ILProcess >> standAt: aContext [
+	"A number for the place in the code and the values of its variables"
+
+	| stand context |
+	stand := 0.
+	context := aContext.
+	[ context isNil ] whileFalse: [
+			stand := self class mix: stand with: context pc asInteger.
+			1 to: context stackPtr do: [ :each | stand := self class mix: stand with: (context at: each) identityHash ].
+			context := context sender ].
+	^ stand
+]
+
+{ #category : 'accessing' }
+ILProcess >> steps [
+	"How many places where processes can switch I went through before I got my turn this time"
+
+	^ steps
+]
+
+{ #category : 'accessing' }
+ILProcess >> steps: anInteger [
+	steps := anInteger
 ]
 
 { #category : 'accessing' }

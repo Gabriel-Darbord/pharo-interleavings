@@ -10,10 +10,10 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'method',
-		'isBlock',
 		'code',
 		'receiver',
-		'line'
+		'line',
+		'compiled'
 	],
 	#category : 'Interleavings-Report',
 	#package : 'Interleavings',
@@ -47,6 +47,15 @@ ILFrame class >> on: aContext [
 	^ self new
 		  setContext: aContext;
 		  yourself
+]
+
+{ #category : 'printing' }
+ILFrame class >> placeOf: aCompiledCode [
+	"Such as `[] in Account>>#deposit:`"
+
+	^ aCompiledCode isCompiledBlock
+		  ifTrue: [ '[] in ' , aCompiledCode method printString ]
+		  ifFalse: [ aCompiledCode printString ]
 ]
 
 { #category : 'accessing' }
@@ -105,9 +114,7 @@ ILFrame >> oneLineOf: aNode [
 ILFrame >> place [
 	"Such as `[] in Account>>#deposit:`"
 
-	^ isBlock
-		  ifTrue: [ '[] in ' , method printString ]
-		  ifFalse: [ method printString ]
+	^ self class placeOf: compiled
 ]
 
 { #category : 'printing' }
@@ -122,10 +129,8 @@ ILFrame >> receiver [
 
 { #category : 'initialization' }
 ILFrame >> setContext: aContext [
-	| compiled |
 	compiled := aContext compiledCode.
 	method := compiled method.
-	isBlock := compiled isCompiledBlock.
 	receiver := aContext receiver.
 	self findCode: aContext
 ]

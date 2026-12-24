@@ -1,0 +1,208 @@
+"
+I check that the explorer finds the bugs of small tests, says what it covered, and stays silent about tests that are right.
+"
+Class {
+	#name : 'InterleavingExplorerTest',
+	#superclass : 'TestCase',
+	#category : 'Interleavings-Tests-Core',
+	#package : 'Interleavings-Tests',
+	#tag : 'Core'
+}
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> countAll: aBlock [
+	| report |
+	report := InterleavingExplorer new
+		          goOnAfterFailures;
+		          randomSchedules: 0;
+		          timeLimit: 60 seconds;
+		          check: aBlock.
+	self assert: report coverage equals: 'all schedules'.
+	^ report differentSchedules
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> deposit: count [
+	"Answer a test with count processes that use an account at the same time"
+
+	^ [
+	  | account |
+	  account := ILAccountExample new.
+	  ((1 to: count) collect: [ :each | [ account deposit: 1 ] ]) inParallel.
+	  account balance = count ]
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> depositSafely [
+	^ [
+	  | account |
+	  account := ILAccountExample new.
+	  { [ account depositSafely: 1 ]. [ account depositSafely: 1 ] } inParallel.
+	  account balance = 2 ]
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testAllSchedulesWhenRight [
+	| report |
+	report := InterleavingExplorer new check: self depositSafely.
+	self assert: report failure isNil.
+	self assert: report isComplete.
+	self assert: report coverage equals: 'all schedules'
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testCountsAtomicSteps [
+	"Nothing can come between the read and the write of a variable in the same method"
+
+	self assert: (self countAll: [ | x | x := 0. { [ x := x + 1 ]. [ x := x + 1 ] } inParallel. x = 2 ]) equals: 2
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testCountsDifferentSchedules [
+	"Two processes that each read and write a variable: they do it one after the other, in two orders, or both read before both write, in two orders"
+
+	self assert: (self countAll: (self deposit: 2)) equals: 4
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testDeadlockOfTwoMutexes [
+	| report |
+	report := InterleavingExplorer new check: [
+		          | a b |
+		          a := Mutex new.
+		          b := Mutex new.
+		          { [ a critical: [ b critical: [  ] ] ]. [ b critical: [ a critical: [  ] ] ] } inParallel ].
+	self assert: report failure kind equals: #deadlock.
+	self assert: report schedule size equals: 1
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testLimitNamesThePlace [
+	self should: [ InterleavingExplorer new check: [ FileSystem workingDirectory entries size ] ] raise: InterleavingLimit
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testLimitOfSwitches [
+	| report |
+	report := InterleavingExplorer new
+		          maxSwitches: 1;
+		          randomSchedules: 10;
+		          check: self depositSafely.
+	self assert: report failure isNil.
+	self deny: report isComplete.
+	self assert: report coverage equals: 'all schedules with at most 1 switch and 10 random schedules with seed 1'
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testLostUpdate [
+	| report |
+	report := InterleavingExplorer new check: (self deposit: 2).
+	self assert: report hasFailed.
+	self assert: report failure kind equals: #assertion.
+	self assert: report schedule size equals: 1
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testNothingToSwitch [
+	| report |
+	report := InterleavingExplorer new check: [ 3 + 4 = 7 ].
+	self assert: report schedules equals: 1.
+	self assert: report isComplete
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testRaceIsFoundWithoutAnySwitch [
+	"The two processes run one after the other, but nothing says that they must"
+
+	| library run |
+	library := ILLibrary new.
+	run := ILRun library: library strategy: ILStrategy new.
+	run run: (self deposit: 2).
+	self assert: run log hasGrown.
+	self assert: library sharedLocations size equals: 1
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testRandomSchedulesFindABugThatNeedsSwitches [
+	| report |
+	report := InterleavingExplorer new
+		          maxSwitches: 0;
+		          randomSchedules: 1000;
+		          check: (self deposit: 2).
+	self assert: report failure kind equals: #assertion
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testReplay [
+	| test report |
+	test := self deposit: 2.
+	report := InterleavingExplorer new check: test.
+	10 timesRepeat: [
+		| run |
+		run := InterleavingExplorer new replay: report schedule of: test.
+		self assert: run failure printString equals: report failure printString ]
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testReplayOfAnotherTest [
+	| report |
+	report := InterleavingExplorer new check: (self deposit: 2).
+	self should: [ InterleavingExplorer new replay: report schedule of: self depositSafely ] raise: InterleavingMismatch
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testSameSeedSameSchedules [
+	| schedules |
+	schedules := (1 to: 2) collect: [ :each |
+		             (InterleavingExplorer new
+			              maxSwitches: 0;
+			              seed: 42;
+			              check: (self deposit: 3)) found ].
+	self assert: schedules first equals: schedules last
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testTimeIsAChoice [
+	"The delay may be over before the process does what the other one expects"
+
+	| report |
+	report := InterleavingExplorer new check: [
+		          | done seen |
+		          done := false.
+		          { [ self class. done := true ]. [ (Delay forSeconds: 5) wait. seen := done ] } inParallel.
+		          seen ].
+	self assert: report hasFailed.
+	self assert: report schedule switches last target equals: 'time'
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testWaitingInALoop [
+	"The loop has as many turns as one likes, so there is no end of schedules"
+
+	| report |
+	report := InterleavingExplorer new
+		          maxSchedules: 100;
+		          randomSchedules: 100;
+		          check: [
+				          | flag |
+				          flag := false.
+				          { [ [ flag ] whileFalse ]. [ flag := true ] } inParallel.
+				          flag ].
+	self assert: report failure isNil.
+	self deny: report isComplete.
+	self assert: (report coverage includesSubstring: 'a process that waits in a loop')
+]
+
+{ #category : 'tests' }
+InterleavingExplorerTest >> testWaitingInALoopThatYields [
+	"Each turn of the loop lets the other process make a step, so there is an end"
+
+	| report |
+	report := InterleavingExplorer new check: [
+		          | flag |
+		          flag := false.
+		          { [ [ flag ] whileFalse: [ Processor yield ] ]. [ flag := true ] } inParallel.
+		          flag ].
+	self assert: report failure isNil.
+	self assert: report isComplete
+]

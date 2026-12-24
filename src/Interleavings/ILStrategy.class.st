@@ -18,9 +18,19 @@ ILStrategy >> chooseAmong: count in: aScheduler [
 	^ 0
 ]
 
+{ #category : 'running' }
+ILStrategy >> ended: anILProcess [
+	"anILProcess is over, and since the last place where a process could switch it did nothing that others could notice"
+]
+
 { #category : 'deciding' }
 ILStrategy >> finish: aScheduler [
 	"The run is over"
+]
+
+{ #category : 'running' }
+ILStrategy >> gaveWay: anILProcess [
+	"anILProcess yielded, or ran for so long that the others got their turn"
 ]
 
 { #category : 'deciding' }
