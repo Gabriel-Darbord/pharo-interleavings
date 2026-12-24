@@ -73,6 +73,30 @@ InterleavingConfirmationTest >> testDelay [
 ]
 
 { #category : 'tests' }
+InterleavingConfirmationTest >> testDelayWhileOthersWakeUp [
+	"A process of the image wakes up again and again. Each time, the virtual machine puts the process that waits for the time to go by behind the others"
+
+	| other |
+	other := [ [ 45 milliSeconds wait ] repeat ] forkAt: thisProcess priority.
+	[
+		5 timesRepeat: [
+				self
+					assertConfirmed: [
+							| isDone isThird seen |
+							isDone := isThird := false.
+							{
+								[
+									50 milliSeconds wait.
+									seen := isDone and: [ isThird ] ].
+								[
+									self printString.
+									isDone := true ].
+								[ isThird := true ] } inParallel.
+							seen ]
+					kind: #assertion ] ] ensure: [ other terminate ]
+]
+
+{ #category : 'tests' }
 InterleavingConfirmationTest >> testError [
 	self
 		assertConfirmed: [

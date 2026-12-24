@@ -3,6 +3,8 @@ I run a test once, with real processes. A few methods have a gate in them, a mes
 
 The process that runs me waits with a higher priority, and looks at how the others end. Processes that do not belong to the test go through the gates as if there were none.
 
+While a process waits at a gate until a delay is over, the other processes of the image go on. Each time one of them wakes up, the virtual machine puts the waiting process behind those of the same priority. The `arbiter`, a process of the highest priority, therefore takes the processes of the test out of the line first, and puts them back in the order of the simulation.
+
 The virtual machine may still interrupt a process anywhere else, for the timer or for another process of the image. Then the run goes another way, and has to be tried again.
 "
 Class {
@@ -19,7 +21,10 @@ Class {
 		'result',
 		'hasEnded',
 		'duration',
-		'start'
+		'start',
+		'arbiter',
+		'request',
+		'order'
 	],
 	#classVars : [
 		'Current'
@@ -65,6 +70,14 @@ ILNativeRun >> adopt: aProcess [
 	(self trackOf: thisProcess) ifNotNil: [ :creator | self register: aProcess label: creator newChildLabel ]
 ]
 
+{ #category : 'order of the processes' }
+ILNativeRun >> arbitrate: aBlock [
+	"The arbiter runs aBlock at once, while the active process waits in its line"
+
+	order := aBlock.
+	request signal
+]
+
 { #category : 'gates' }
 ILNativeRun >> at: aNumber [
 	(self trackOf: thisProcess) ifNotNil: [ :track | track comeBy: aNumber in: self ]
@@ -101,11 +114,49 @@ ILNativeRun >> isOver [
 	^ self tracks allSatisfy: [ :each | each isWaiting or: [ each hasEnded ] ]
 ]
 
+{ #category : 'order of the processes' }
+ILNativeRun >> letTimeGoByUntil: aBlock [
+	"The active process does not give its turn to another process of the test before aBlock answers true. The others of the image go on"
+
+	| process ready |
+	process := thisProcess.
+	self arbitrate: [
+			ready := self readyExcept: process.
+			ready do: [ :each | each process suspend ] ].
+	aBlock whileFalse.
+	self arbitrate: [ self putBack: ready around: process ]
+]
+
 { #category : 'initialization' }
 ILNativeRun >> plan: aDictionary gates: anInteger duration: milliseconds [
 	plan := aDictionary.
 	gateCount := anInteger.
 	duration := milliseconds
+]
+
+{ #category : 'order of the processes' }
+ILNativeRun >> putBack: tracksBefore around: aProcess [
+	"The timer interrupted aProcess. The virtual machine put it behind those that were ready, and then those that woke up behind it"
+
+	| awake |
+	awake := self readyExcept: aProcess.
+	awake do: [ :each | each process suspend ].
+	aProcess suspend.
+	tracksBefore do: [ :each | each isSuspended ifTrue: [ each process resume ] ].
+	aProcess resume.
+	awake do: [ :each | each process resume ]
+]
+
+{ #category : 'order of the processes' }
+ILNativeRun >> readyExcept: aProcess [
+	"The tracks of the processes of the test that could go on, the first of each line first"
+
+	| ready |
+	ready := OrderedCollection new.
+	Processor highestPriority to: Processor lowestPriority by: -1 do: [ :priority |
+			(Processor waitingProcessesAt: priority) do: [ :process |
+				process == aProcess ifFalse: [ (self trackOf: process) ifNotNil: [ :track | ready add: track ] ] ] ].
+	^ ready
 ]
 
 { #category : 'processes' }
@@ -132,14 +183,15 @@ ILNativeRun >> run: aBlock [
 	process name: 'main'.
 	self register: process label: 'main'.
 	[
-	thisProcess priority: priority + 1.
-	Current := self.
-	start := Time microsecondClockValue.
-	process resume.
-	self waitForEnd ] ensure: [
-		Current := nil.
-		self stopAll.
-		thisProcess priority: priority ].
+		thisProcess priority: priority + 1.
+		self startArbiter.
+		Current := self.
+		start := Time microsecondClockValue.
+		process resume.
+		self waitForEnd ] ensure: [
+			Current := nil.
+			self stopAll.
+			thisProcess priority: priority ].
 	^ failure
 ]
 
@@ -150,10 +202,22 @@ ILNativeRun >> runMain: aBlock [
 	done signal
 ]
 
+{ #category : 'order of the processes' }
+ILNativeRun >> startArbiter [
+	"Nothing but the timer interrupts what the arbiter does"
+
+	request := Semaphore new.
+	arbiter := [
+		           [
+			           request wait.
+			           order value ] repeat ] forkAt: Processor highestPriority named: 'Interleavings arbiter'
+]
+
 { #category : 'running' }
 ILNativeRun >> stopAll [
 	"The processes are not terminated, because their `ensure:` blocks could wait for each other. Nobody knows them any more once they are suspended"
 
+	arbiter ifNotNil: [ arbiter terminate ].
 	self tracks do: [ :each | each hasEnded ifFalse: [ each process suspend ] ]
 ]
 
@@ -199,7 +263,7 @@ ILNativeRun >> waitForEnd [
 ILNativeRun >> waitUntil: milliseconds [
 	"The process keeps its turn while time goes by, a little longer than in the simulation"
 
-	[ Time microsecondClockValue - start > (milliseconds + 10 * 1000) ] whileFalse
+	self letTimeGoByUntil: [ Time microsecondClockValue - start > (milliseconds + 10 * 1000) ]
 ]
 
 { #category : 'gates' }
@@ -209,7 +273,7 @@ ILNativeRun >> waitUntilAwake: labels [
 	| sleepers stands |
 	sleepers := self tracks select: [ :each | labels includes: each label ].
 	stands := sleepers collect: [ :each | each stand ].
-	[
-		((1 to: sleepers size) allSatisfy: [ :each | (sleepers at: each) hasMovedFrom: (stands at: each) ]) or: [
-			Time microsecondClockValue - start > (duration + 200 * 1000) ] ] whileFalse
+	self letTimeGoByUntil: [
+			((1 to: sleepers size) allSatisfy: [ :each | (sleepers at: each) hasMovedFrom: (stands at: each) ]) or: [
+				Time microsecondClockValue - start > (duration + 200 * 1000) ] ]
 ]

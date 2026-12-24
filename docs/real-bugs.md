@@ -18,12 +18,22 @@ pharo-onnxruntime calls a C library, which the library cannot follow. An
 `ILNativeStandIn` takes its place, and keeps a book of what is alive. The other
 two tests use no stand-in, because the code they run calls no C.
 
-To see it, load one version of a library in a new image, and then the tests:
+To see it, get one version of a library. Some of these commits are on no branch, so
+fetch them by their names:
+
+```sh
+git clone https://github.com/Gabriel-Darbord/grpc-pharo
+cd grpc-pharo
+git fetch origin 9f0f335d560a49a2b74b41440500d110bd97007d
+git checkout 9f0f335d560a49a2b74b41440500d110bd97007d
+```
+
+Load it in a new image, and then the tests:
 
 ```smalltalk
 [ Metacello new
 	baseline: 'GRPC';
-	repository: 'github://Gabriel-Darbord/grpc-pharo:9f0f335d560a49a2b74b41440500d110bd97007d/src';
+	repository: 'tonel:///path/to/grpc-pharo/src';
 	load: 'core'.
 Metacello new
 	baseline: 'Interleavings';

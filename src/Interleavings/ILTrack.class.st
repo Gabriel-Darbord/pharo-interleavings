@@ -10,7 +10,8 @@ Class {
 		'counts',
 		'passages',
 		'next',
-		'children'
+		'children',
+		'isHeldUp'
 	],
 	#category : 'Interleavings-Confirmation',
 	#package : 'Interleavings',
@@ -26,16 +27,19 @@ ILTrack class >> label: aString process: aProcess passages: aCollection gates: a
 
 { #category : 'running' }
 ILTrack >> comeBy: aNumber in: aNativeRun [
-	"Nothing here may be code that a gate could be in"
+	"Nothing here may be code that a gate could be in, before I know that my process is held up. What it runs then is not part of the test"
 
 	| count passage |
+	isHeldUp ifTrue: [ ^ self ].
 	count := (counts at: aNumber) + 1.
 	counts at: aNumber put: count.
 	next > passages size ifTrue: [ ^ self ].
 	passage := passages at: next.
 	(passage isAt: aNumber count: count) ifFalse: [ ^ self ].
 	next := next + 1.
-	passage holdUpIn: aNativeRun
+	isHeldUp := true.
+	passage holdUpIn: aNativeRun.
+	isHeldUp := false
 ]
 
 { #category : 'testing' }
@@ -61,6 +65,13 @@ ILTrack >> isLeft [
 ]
 
 { #category : 'testing' }
+ILTrack >> isSuspended [
+	"Whether my process is in no list, and could go on. Not asked about the active process"
+
+	^ self hasEnded not and: [ (process instVarAt: 4) isNil ]
+]
+
+{ #category : 'testing' }
 ILTrack >> isWaiting [
 	"Whether my process waits for a semaphore, or is suspended and in no list"
 
@@ -76,12 +87,14 @@ ILTrack >> label [
 
 { #category : 'initialization' }
 ILTrack >> label: aString process: aProcess passages: aCollection gates: anInteger [
+
 	label := aString.
 	process := aProcess.
 	passages := aCollection asArray.
 	counts := Array new: anInteger withAll: 0.
 	next := 1.
-	children := 0
+	children := 0.
+	isHeldUp := false
 ]
 
 { #category : 'accessing' }

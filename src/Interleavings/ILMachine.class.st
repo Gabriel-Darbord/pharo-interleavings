@@ -60,11 +60,13 @@ ILMachine class >> handlerForPrimitive: index [
 
 { #category : 'primitives' }
 ILMachine class >> isSafe: aFunction of: aModule [
-	"The plugins that only compute, and the questions about the image that always have the same answer"
+	"The plugins that only compute, and the questions about the image and its environment that always have the same answer"
 
 	(#( 'LargeIntegers' 'MiscPrimitivePlugin' 'MD5Plugin' 'DSAPrims' 'FloatArrayPlugin' 'Matrix2x3Plugin' 'ZipPlugin' 'LocalePlugin' )
 		 includes: aModule asString) ifTrue: [ ^ true ].
-	^ aModule isEmpty and: [ #( #primitiveGetenv #primitiveVMVersion #primitiveImageFormatVersion #primitiveInterpreterSourceVersion ) includes: aFunction ]
+	^ aModule isEmpty and: [
+			  #( #primitiveGetenv #primitiveGetEnvironmentAsByteArray #primitiveVMVersion #primitiveImageFormatVersion
+			     #primitiveInterpreterSourceVersion ) includes: aFunction ]
 ]
 
 { #category : 'primitives' }
@@ -424,11 +426,13 @@ ILMachine >> originOf: aCode [
 	"Where the code of a primitive is"
 
 	aCode primitive = 117 ifTrue: [
-		| names |
-		names := aCode method literalAt: 1.
-		^ '{1} of {2}' format: {
-			  names second.
-			  (names first ifNil: [ 'the virtual machine' ]) } ].
+			| names |
+			names := aCode method literalAt: 1.
+			^ '{1} of {2}' format: {
+					  names second.
+					  (names first isEmptyOrNil
+						   ifTrue: [ 'the virtual machine' ]
+						   ifFalse: [ names first ]) } ].
 	aCode primitive = 120 ifTrue: [ ^ 'written in C' ].
 	^ 'primitive ' , aCode primitive printString
 ]
