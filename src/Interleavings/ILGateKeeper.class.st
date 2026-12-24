@@ -38,24 +38,39 @@ ILGateKeeper >> blocksOf: aCompiledCode [
 ]
 
 { #category : 'preparing' }
+ILGateKeeper >> compilerFor: aMethod [
+	"The code of a Playground is no method: it has no name, and the variables it uses without a declaration belong to the Playground"
+
+	| compiler |
+	compiler := aMethod methodClass compiler.
+	aMethod isDoIt ifFalse: [ ^ compiler ].
+	^ compiler
+		  isScripting: true;
+		  bindings: (self variablesOf: aMethod);
+		  yourself
+]
+
+{ #category : 'preparing' }
 ILGateKeeper >> copyOf: aMethod with: places [
 	"The last places come first, because each text moves what is behind it"
 
 	| source |
 	source := aMethod sourceCode.
 	(places sorted: [ :a :b | a key >= b key ]) do: [ :each |
-		source := String streamContents: [ :stream |
-			          stream
-				          << (source first: each key - 1);
-				          << each value;
-				          << (source allButFirst: each key - 1) ] ].
+			source := String streamContents: [ :stream |
+					          stream
+						          << (source first: each key - 1);
+						          << each value;
+						          << (source allButFirst: each key - 1) ] ].
 	^ [
-	  aMethod methodClass compiler
-		  source: source;
-		  compile ] on: Error , Notification do: [ :error |
-		  InterleavingLimit signal: ('{1} cannot be compiled with a gate in it: {2}' format: {
-				   aMethod printString.
-				   error description }) ]
+		  (self compilerFor: aMethod)
+			  source: source;
+			  compile ]
+		  on: Error , Notification
+		  do: [ :error |
+				  InterleavingLimit signal: ('{1} cannot be compiled with a gate in it: {2}' format: {
+							   aMethod printString.
+							   error description }) ]
 ]
 
 { #category : 'running' }
@@ -146,6 +161,15 @@ ILGateKeeper >> putBlocksOf: aCopy inPlaceOf: aCompiledCode [
 				originals add: [ each compiledBlock: old ].
 				each compiledBlock: new ] ].
 		self putBlocksOf: new inPlaceOf: old ]
+]
+
+{ #category : 'preparing' }
+ILGateKeeper >> variablesOf: aCompiledCode [
+	"Those that are neither in an object nor in the image"
+
+	| variables |
+	variables := aCompiledCode literals select: [ :each | (each isKindOf: Variable) and: [ each isGlobalVariable not ] ].
+	^ (self blocksOf: aCompiledCode) inject: variables into: [ :sum :each | sum , (self variablesOf: each) ]
 ]
 
 { #category : 'installing' }

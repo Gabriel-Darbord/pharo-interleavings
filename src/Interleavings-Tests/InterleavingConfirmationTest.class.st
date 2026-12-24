@@ -31,6 +31,24 @@ InterleavingConfirmationTest >> testAssertion [
 ]
 
 { #category : 'tests' }
+InterleavingConfirmationTest >> testBlockOfAPlayground [
+	"The place of the switch is in the block itself, which is in no method. It uses a variable that the Playground has declared"
+
+	| variable report |
+	variable := WorkspaceVariable key: #text.
+	variable write: 'x'.
+	report := OpalCompiler new
+		          source: 'InterleavingExplorer new check: [
+	| done |
+	done := false.
+	[ [ text size ] ensure: [ done := true ] ] valueWithin: 5 milliSeconds onTimeout: [ ].
+	done ]';
+		          bindings: { variable };
+		          evaluate.
+	self assert: report confirm isConfirmed
+]
+
+{ #category : 'tests' }
 InterleavingConfirmationTest >> testDeadlock [
 	self
 		assertConfirmed: [
