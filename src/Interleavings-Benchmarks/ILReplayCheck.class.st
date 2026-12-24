@@ -44,7 +44,7 @@ ILReplayCheck class >> replay: aReadStream times: count on: aWriteStream [
 			same := (1 to: count) count: [ :each | (self failureOf: benchmark with: schedule) = line second ].
 			isSame := isSame and: [ same = count ].
 			aWriteStream
-				<< ('{1}, {2} switches: {3} of {4}' format: {
+				<< ('{1}: the same failure {3} times of {4}, switches: {2}' format: {
 								 line first.
 								 schedule size.
 								 same.
