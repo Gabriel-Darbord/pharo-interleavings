@@ -594,6 +594,27 @@ ILMachine >> primitiveGetter: aCode [
 	^ true
 ]
 
+{ #category : 'primitives - elements' }
+ILMachine >> primitiveIdentifier: aCode [
+	"The plugin takes a UUID at random. This one is the same in each run, and different from the others of the run"
+
+	| bytes number |
+	bytes := self argument: 0 of: aCode numArgs.
+	(bytes class == ByteArray and: [ bytes size = 16 ]) ifFalse: [ ^ false ].
+	number := scheduler active nextKey << 64 + scheduler active nextKey.
+	1 to: 16 do: [ :index |
+			| old new |
+			old := bytes at: index.
+			new := number byteAt: index.
+			index = 7 ifTrue: [ new := new \\ 16 + 16r40 ].
+			index = 9 ifTrue: [ new := new \\ 64 + 16r80 ].
+			new = old ifFalse: [
+					bytes at: index put: new.
+					self wrote: index of: bytes from: old ] ].
+	logging ifTrue: [ log write: bytes slot: 1 ].
+	^ self answer: bytes numArgs: aCode numArgs
+]
+
 { #category : 'primitives' }
 ILMachine >> primitiveIdentityHash: aCode [
 	"An object gets its hash when somebody asks for it, and the virtual machine takes a random one. The library gives it one that is the same in each run, because the order of a set depends on it"

@@ -253,9 +253,9 @@ ILProcess >> mix: anInteger [
 
 { #category : 'accessing' }
 ILProcess >> name [
-	"The name the test gave me, or my label"
+	"The name the test gave me, or my label. It is a copy, because a string that the run made is empty once the run is over"
 
-	^ (process instVarNamed: #name) ifNil: [ 'process ' , label ]
+	^ (process instVarNamed: #name) ifNil: [ 'process ' , label ] ifNotNil: [ :name | name asString copy ]
 ]
 
 { #category : 'initialization' }

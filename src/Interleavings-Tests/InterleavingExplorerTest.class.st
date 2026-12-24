@@ -118,6 +118,22 @@ InterleavingExplorerTest >> testLostUpdate [
 ]
 
 { #category : 'tests' }
+InterleavingExplorerTest >> testNameMadeByTheTest [
+	"The run makes the name of the process, and the report still has it when the run is over"
+
+	| report |
+	report := InterleavingExplorer new check: [
+			          | lock |
+			          lock := Semaphore new.
+			          [ lock wait ] forkNamed: 'worker ' , 7 printString.
+			          Processor yield.
+			          true ].
+	self assert: report failure kind equals: #leftBehind.
+	self assert: (report failure text includesSubstring: 'worker 7').
+	self assert: (report story printString includesSubstring: 'worker 7')
+]
+
+{ #category : 'tests' }
 InterleavingExplorerTest >> testNothingToSwitch [
 	| report |
 	report := InterleavingExplorer new check: [ 3 + 4 = 7 ].

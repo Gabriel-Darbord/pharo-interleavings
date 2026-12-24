@@ -252,10 +252,11 @@ ILRun >> run: aBlock [
 	"Whatever happens, the objects of the image are put back as they were"
 
 	self prepare: aBlock.
-	[
-	scheduler start: main.
-	machine run.
-	self conclude ] ensure: [ self undo ]
+	self withoutInterruption: [
+			[
+				scheduler start: main.
+				machine run.
+				self conclude ] ensure: [ self undo ] ]
 ]
 
 { #category : 'accessing' }
@@ -310,4 +311,15 @@ ILRun >> watch [
 	"Let the machine remember the last steps, and stop where it is told to"
 
 	machine := ILWatchingMachine new
+]
+
+{ #category : 'running' }
+ILRun >> withoutInterruption: aBlock [
+	"The test may change objects that all of the image uses, such as the finalization registry or the table of symbols. No other process may see them, or change them too, before they are put back. The other processes go on between two runs"
+
+	| process priority |
+	process := Processor activeProcess.
+	priority := process priority.
+	process priority: Processor highestPriority.
+	aBlock ensure: [ process priority: priority ]
 ]

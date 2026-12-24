@@ -159,6 +159,19 @@ ILRunTest >> testFork [
 ]
 
 { #category : 'tests' }
+ILRunTest >> testIdentifiers [
+	"They are the same in each run, and different in one run"
+
+	| first |
+	first := (self runOf: [ UUID new hash ]) result.
+	self assert: (self runOf: [ UUID new hash ]) result equals: first.
+	self assert: (self runOf: [
+				 | one |
+				 one := UUID new.
+				 (UUID fromString: one asString) = one and: [ UUID new ~= one ] ]) result
+]
+
+{ #category : 'tests' }
 ILRunTest >> testIdentityHashesAreTheSameInEachRun [
 	"Also the hash of an object that the library itself has to look up"
 
@@ -241,6 +254,21 @@ ILRunTest >> testObjectsArePutBack [
 	self assert: (self runOf: [ collection add: 5; removeFirst. x := 8. collection first + x ]) result equals: 13.
 	self assert: collection asArray equals: #( 1 ).
 	self assert: x equals: 3
+]
+
+{ #category : 'tests' }
+ILRunTest >> testOthersSeeNothingOfARun [
+	"What a run writes is put back before another process of the image can see it"
+
+	| shared seen watcher |
+	shared := OrderedCollection new.
+	seen := Set new.
+	watcher := [
+		           [
+			           seen add: shared size.
+			           1 milliSecond wait ] repeat ] forkAt: Processor userInterruptPriority.
+	[ 3 timesRepeat: [ self runOf: [ 1 to: 5000 do: [ :index | shared add: index ] ] ] ] ensure: [ watcher terminate ].
+	self assertCollection: seen hasSameElements: #( 0 )
 ]
 
 { #category : 'tests - failures' }
