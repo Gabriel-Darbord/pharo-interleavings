@@ -17,7 +17,6 @@ Class {
 		'cost',
 		'maxSwitches',
 		'isBeyond',
-		'branched',
 		'brancher'
 	],
 	#category : 'Interleavings-Search',
@@ -29,20 +28,16 @@ Class {
 ILBoundedSearch >> branchAmong: count in: aScheduler [
 	"The path is over. Note the switches that could be made here, unless this state is known"
 
-	| code |
 	brancher := nil.
 	(self isKnown: aScheduler) ifTrue: [
-		aScheduler cutRun.
-		^ 0 ].
+			aScheduler cutRun.
+			^ 0 ].
 	cost = maxSwitches ifTrue: [
-		isBeyond := true.
-		^ 0 ].
-	pending size < (cost + 2) ifTrue: [ pending add: OrderedCollection new ].
-	code := aScheduler code.
-	1 to: count do: [ :choice |
-		(pending at: cost + 2) add: (ILPath parent: path switch: (ILSwitch point: aScheduler point choice: choice code: code)) ].
+			isBeyond := true.
+			^ 0 ].
+	pending size < (cost + 2) ifTrue: [ pending add: ILAgenda new ].
+	(pending at: cost + 2) addAfter: path choicesIn: aScheduler.
 	brancher := aScheduler active.
-	branched := count.
 	^ 0
 ]
 
@@ -66,7 +61,7 @@ ILBoundedSearch >> completedSwitches [
 	"All schedules with at most this many switches were tried. -1 when not even the one without any was"
 
 	| next |
-	next := pending findFirst: [ :each | each isNotEmpty ].
+	next := pending findFirst: [ :each | each isEmpty not ].
 	^ next = 0
 		  ifTrue: [ cost ]
 		  ifFalse: [ next - 2 ]
@@ -96,13 +91,14 @@ ILBoundedSearch >> ended: anILProcess [
 	"anILProcess is over, and did nothing that others could notice since the last choice. To switch there is the same as to switch now, and that comes next"
 
 	brancher == anILProcess ifFalse: [ ^ self ].
-	branched timesRepeat: [ (pending at: cost + 2) removeLast ].
+	(pending at: cost + 2) withdraw.
 	brancher := nil
 ]
 
 { #category : 'testing' }
 ILBoundedSearch >> hasNext [
-	^ pending anySatisfy: [ :bucket | bucket isNotEmpty ]
+
+	^ (pending allSatisfy: [ :each | each isEmpty ]) not
 ]
 
 { #category : 'initialization' }
@@ -147,22 +143,21 @@ ILBoundedSearch >> maxSwitches: anInteger [
 
 { #category : 'running' }
 ILBoundedSearch >> prepareNext [
-	| bucket |
-	cost := (pending findFirst: [ :each | each isNotEmpty ]) - 1.
-	bucket := pending at: cost + 1.
-	path := bucket removeFirst.
+
+	cost := (pending findFirst: [ :each | each isEmpty not ]) - 1.
+	path := (pending at: cost + 1) removeFirst.
 	index := 1.
 	brancher := nil.
-	switches := path
-		            ifNil: [ #(  ) ]
-		            ifNotNil: [ path asSwitches: cost ]
+	switches := path ifNil: [ #(  ) ] ifNotNil: [ path asSwitches: cost ]
 ]
 
 { #category : 'initialization' }
 ILBoundedSearch >> restart [
 	"Try everything from the beginning"
 
-	pending := OrderedCollection with: (OrderedCollection with: nil).
+	pending := OrderedCollection with: (ILAgenda new
+			            add: nil;
+			            yourself).
 	visited := Dictionary new.
 	cost := 0.
 	isBeyond := cutsSpins := false

@@ -160,6 +160,13 @@ ILScheduler >> code [
 	^ machine compiledCode
 ]
 
+{ #category : 'accessing' }
+ILScheduler >> context [
+	"That of the active process"
+
+	^ machine context
+]
+
 { #category : 'deciding' }
 ILScheduler >> countStep [
 
@@ -263,7 +270,7 @@ ILScheduler >> initialize [
 	semaphoreHash := clockReads := skips := switchedAt := enteredAt := lateTimers := 0.
 	clock := self class startOfTime.
 	arrived := cutsSpins := cutShort := isInterrupting := isExpiring := false.
-	sliceLimit := 10000.
+	sliceLimit := 100000.
 	trace := OrderedCollection new.
 	yields := Smalltalk vm processPreemptionYields.
 	self initializeProcessor

@@ -182,11 +182,16 @@ ILNativeRun >> trap: anException [
 
 { #category : 'running' }
 ILNativeRun >> waitForEnd [
+
 	done waitTimeoutMilliseconds: duration + 100.
 	[ self isOver ] whileFalse: [
-		Time microsecondClockValue - start > (duration + 2000 * 1000) ifTrue: [
-			^ failure := InterleavingFailure kind: #endless text: 'The processes still run' process: nil place: nil ].
-		(Delay forMilliseconds: 10) wait ].
+			Time microsecondClockValue - start > (duration + 2000 * 1000) ifTrue: [
+					^ failure := InterleavingFailure
+						             kind: #endless
+						             text: 'The processes still run'
+						             process: nil
+						             place: nil ].
+			(Delay forMilliseconds: 1) wait ].
 	failure ifNil: [ failure := self findFailure ]
 ]
 

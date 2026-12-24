@@ -573,7 +573,7 @@ ILCode >> on: aCompiledCode library: aLibrary [
 	numArgs := aCompiledCode numArgs.
 	primitive := aCompiledCode primitive.
 	handler := aLibrary handlerFor: aCompiledCode.
-	switchable := primitive ~= 198.
+	switchable := primitive ~= 198 and: [ aCompiledCode isCompiledBlock not ].
 	self decodeWith: aLibrary
 ]
 
@@ -630,7 +630,7 @@ ILCode >> storesErrorCode [
 
 { #category : 'testing' }
 ILCode >> switchable [
-	"The virtual machine never switches processes as `ensure:` and `ifCurtailed:` begin"
+	"The virtual machine never switches processes as `ensure:` and `ifCurtailed:` begin. For a block it depends on the message that evaluates it, so the primitive of that message decides"
 
 	^ switchable
 ]

@@ -1,7 +1,9 @@
 "
-I choose schedules at random, in the way of ""A Randomized Scheduler with Probabilistic Guarantees of Finding Bugs"" (Burckhardt, Kothari, Musuvathi and Nagarakatte, 2010).
+I choose schedules at random, in two ways that take turns.
 
-Each process of a run gets a random rank, and so does the clock. The one with the highest rank that can go on does. At a few random choices of the run, the process that runs gets the lowest rank. A bug that needs few switches is then found with a probability that can be computed, also in a long test, where a coin thrown at each choice would hardly ever let one process wait for long.
+The first is that of ""A Randomized Scheduler with Probabilistic Guarantees of Finding Bugs"" (Burckhardt, Kothari, Musuvathi and Nagarakatte, 2010). Each process of a run gets a random rank, and so does the clock. The one with the highest rank that can go on does. At a few random choices of the run, the process that runs gets the lowest rank. A bug that needs few switches is then found with a probability that can be computed, also in a long test, where a coin thrown at each choice would hardly ever let one process wait for long.
+
+The second is this coin: at each choice, all processes that can go on have the same chance. All of them then come forward at the same pace, which finds bugs that need many processes to be under way at the same time.
 
 My random numbers come from an `ILRandom`, so the same seed gives the same schedules in each version of Pharo.
 "
@@ -17,7 +19,8 @@ Class {
 		'depth',
 		'lowest',
 		'ranks',
-		'timeRank'
+		'timeRank',
+		'isWalk'
 	],
 	#category : 'Interleavings-Search',
 	#package : 'Interleavings',
@@ -26,20 +29,27 @@ Class {
 
 { #category : 'deciding' }
 ILRandomSearch >> chooseAmong: count in: aScheduler [
-	| best choice |
+
 	choices := choices + 1.
+	^ isWalk
+		  ifTrue: [ (random atMost: count + 1) - 1 ]
+		  ifFalse: [ self chooseByRankIn: aScheduler ]
+]
+
+{ #category : 'deciding' }
+ILRandomSearch >> chooseByRankIn: aScheduler [
+
+	| best choice |
 	(changes includes: choices) ifTrue: [ self lower: aScheduler active ].
 	best := self rankOf: aScheduler active.
 	choice := 0.
 	aScheduler candidates withIndexDo: [ :each :index |
-		| rank |
-		rank := each
-			        ifNil: [ timeRank ]
-			        ifNotNil: [ self rankOf: each ].
-		rank > best ifTrue: [
-			best := rank.
-			choice := index.
-			each ifNil: [ timeRank := random next ] ] ].
+			| rank |
+			rank := each ifNil: [ timeRank ] ifNotNil: [ self rankOf: each ].
+			rank > best ifTrue: [
+					best := rank.
+					choice := index.
+					each ifNil: [ timeRank := random next ] ] ].
 	^ choice
 ]
 
@@ -77,10 +87,12 @@ ILRandomSearch >> hasNext [
 
 { #category : 'initialization' }
 ILRandomSearch >> initialize [
+
 	super initialize.
 	self seed: 1.
 	depth := 5.
-	longest := 20
+	longest := 20.
+	isWalk := true
 ]
 
 { #category : 'private' }
@@ -91,6 +103,8 @@ ILRandomSearch >> lower: anILProcess [
 
 { #category : 'running' }
 ILRandomSearch >> prepareNext [
+
+	isWalk := isWalk not.
 	ranks := IdentityDictionary new.
 	timeRank := random next.
 	lowest := choices := 0.

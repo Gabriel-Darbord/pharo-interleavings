@@ -162,7 +162,7 @@ InterleavingExplorer >> maxSchedules: anInteger [
 
 { #category : 'settings' }
 InterleavingExplorer >> maxSteps: anInteger [
-	"A run that goes through more places where processes can switch than this counts as one that never ends. Without it, this is a hundred times what the first run needs, and at least 100,000"
+	"A run that goes through more places where processes can switch than this counts as one that never ends. Without it, this is a hundred times what the first run needs, and at least a million"
 
 	maxSteps := anInteger
 ]
@@ -215,7 +215,7 @@ InterleavingExplorer >> run: aBlock with: aStrategy [
 	| run |
 	run := self newRunWith: aStrategy.
 	run run: aBlock.
-	maxSteps ifNil: [ maxSteps := (run machine points * 100 max: 100000) min: self stepsOfFirstRun * 3 ].
+	maxSteps ifNil: [ maxSteps := run machine points * 100 min: self stepsOfFirstRun * 3 max: self stepsOfFirstRun ].
 	^ run
 ]
 
