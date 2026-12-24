@@ -1,0 +1,86 @@
+"
+I say what went wrong in a run. My `kind` is one of:
+
+- `#assertion`: the block answered false, or an assertion failed;
+- `#error`: nothing handled an exception, in any of the processes;
+- `#deadlock`: the test itself waits, and nobody is left to wake it up;
+- `#leftBehind`: the test ended, but a process it started waits for ever;
+- `#endless`: the run did not end, because some process loops, or never gets its turn.
+
+Two runs failed in the same way when their failures are equal.
+"
+Class {
+	#name : 'InterleavingFailure',
+	#superclass : 'Object',
+	#instVars : [
+		'kind',
+		'text',
+		'processName',
+		'place'
+	],
+	#category : 'Interleavings-Core',
+	#package : 'Interleavings',
+	#tag : 'Core'
+}
+
+{ #category : 'instance creation' }
+InterleavingFailure class >> kind: aSymbol text: aString process: aName place: aPlace [
+	^ self new
+		  kind: aSymbol text: aString process: aName place: aPlace;
+		  yourself
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> = anObject [
+	self == anObject ifTrue: [ ^ true ].
+	^ self species == anObject species and: [ self asArray = anObject asArray ]
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> asArray [
+	^ { kind. text. processName. place }
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> hash [
+	^ self asArray hash
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> kind [
+	^ kind
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> kind: aSymbol text: aString process: aName place: aPlace [
+	kind := aSymbol.
+	text := aString.
+	processName := aName.
+	place := aPlace
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> place [
+	"The method in which it happened"
+
+	^ place
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> printOn: aStream [
+	aStream << text
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> processName [
+	"The process in which it happened"
+
+	^ processName
+]
+
+{ #category : 'accessing' }
+InterleavingFailure >> text [
+	"What happened, in one or several lines"
+
+	^ text
+]

@@ -1,0 +1,354 @@
+"
+I am what the library knows about one process of a run.
+
+- `id` names the process in the same way in every run: it comes from the process that started it and from how many it had started before.
+- `hash` stands for all that the process has read and written so far and that others could see. Two runs that give a process the same hash gave it the same past.
+- `clocks` is a vector clock. It says which steps of the other processes are known to come before what I do now.
+"
+Class {
+	#name : 'ILProcess',
+	#superclass : 'Object',
+	#instVars : [
+		'process',
+		'id',
+		'index',
+		'clocks',
+		'hash',
+		'idle',
+		'children',
+		'ended',
+		'started',
+		'progress',
+		'rereads',
+		'record',
+		'recordCount',
+		'lastReads',
+		'label'
+	],
+	#category : 'Interleavings-Machine',
+	#package : 'Interleavings',
+	#tag : 'Machine'
+}
+
+{ #category : 'hashing' }
+ILProcess class >> add: first to: second [
+	"A sum does not depend on the order in which its parts come"
+
+	^ first + second bitAnd: 16r3FFFFFFFFFFFFFF
+]
+
+{ #category : 'clocks' }
+ILProcess class >> join: anArray to: clocks [
+	"Answer clocks, or a longer copy of it, where each number is the greater of the two"
+
+	| joined |
+	joined := anArray size > clocks size
+		          ifTrue: [
+				          (Array new: anArray size withAll: 0)
+					          replaceFrom: 1
+					          to: clocks size
+					          with: clocks
+					          startingAt: 1;
+					          yourself ]
+		          ifFalse: [ clocks ].
+	1 to: anArray size do: [ :each | (anArray at: each) > (joined at: each) ifTrue: [ joined at: each put: (anArray at: each) ] ].
+	^ joined
+]
+
+{ #category : 'hashing' }
+ILProcess class >> mix: first with: second [
+	"Answer a number of 58 bits, always a small integer. Each half of each argument has a factor of its own"
+
+	| mixed |
+	mixed := ((first bitAnd: 16r1FFFFFFF) * 16r1F123BB5 bitXor: (first bitShift: -29) * 16r159A55E5) bitXor:
+		         ((second bitAnd: 16r1FFFFFFF) * 16r1B56C4E9 bitXor: (second bitShift: -29) * 16r0D2D8E2B).
+	^ (mixed bitXor: (mixed bitShift: -27)) + 1 bitAnd: 16r3FFFFFFFFFFFFFF
+]
+
+{ #category : 'hashing' }
+ILProcess class >> on: aProcess id: anInteger index: anIndex [
+
+	^ self new
+		  setProcess: aProcess id: anInteger index: anIndex;
+		  yourself
+]
+
+{ #category : 'accessing' }
+ILProcess >> beChild: anInteger of: anILProcess [
+	label := anILProcess label isEmpty
+		         ifTrue: [ anInteger printString ]
+		         ifFalse: [ anILProcess label , '.' , anInteger printString ]
+]
+
+{ #category : 'accessing' }
+ILProcess >> beEnded [
+
+	ended := true
+]
+
+{ #category : 'accessing' }
+ILProcess >> beStarted [
+
+	started := true
+]
+
+{ #category : 'accessing' }
+ILProcess >> clock [
+
+	^ clocks at: index
+]
+
+{ #category : 'accessing' }
+ILProcess >> clocks [
+
+	^ clocks
+]
+
+{ #category : 'accessing' }
+ILProcess >> context [
+	^ process instVarAt: 2
+]
+
+{ #category : 'accessing' }
+ILProcess >> hasEnded [
+
+	^ ended
+]
+
+{ #category : 'accessing' }
+ILProcess >> hasStarted [
+
+	^ started
+]
+
+{ #category : 'accessing' }
+ILProcess >> hash [
+
+	^ hash
+]
+
+{ #category : 'accessing' }
+ILProcess >> id [
+
+	^ id
+]
+
+{ #category : 'accessing' }
+ILProcess >> idle [
+	"How many steps I made since the last one that others could see"
+
+	^ idle
+]
+
+{ #category : 'accessing' }
+ILProcess >> idle: anInteger [
+
+	idle := anInteger
+]
+
+{ #category : 'accessing' }
+ILProcess >> index [
+
+	^ index
+]
+
+{ #category : 'accessing' }
+ILProcess >> isLeft [
+	"Whether I began and could still go on if somebody woke me up"
+
+	| context |
+	(started and: [ ended not ]) ifFalse: [ ^ false ].
+	context := process instVarAt: 2.
+	^ context isNotNil and: [ context isDead not ]
+]
+
+{ #category : 'accessing' }
+ILProcess >> isNewRead: aLocation [
+	"Whether aLocation was written since I read it last"
+
+	| seen |
+	seen := aLocation writeHash.
+	(lastReads at: aLocation ifAbsent: [ nil ]) = seen ifTrue: [ ^ false ].
+	lastReads at: aLocation put: seen.
+	^ true
+]
+
+{ #category : 'accessing' }
+ILProcess >> isReady [
+	"Whether I wait for my turn only. I may then stand anywhere in my code"
+
+	| list |
+	list := process instVarAt: 4.
+	^ list notNil and: [ (list isKindOf: Semaphore) not ]
+]
+
+{ #category : 'accessing' }
+ILProcess >> join: anArray [
+	"What the owner of anArray knew, I know too"
+
+	anArray ifNil: [ ^ self ].
+	clocks := self class join: anArray to: clocks
+]
+
+{ #category : 'accessing' }
+ILProcess >> knows: anILProcess at: aClock [
+
+	| other |
+	other := anILProcess index.
+	^ other <= clocks size and: [ (clocks at: other) >= aClock ]
+]
+
+{ #category : 'accessing' }
+ILProcess >> knowsAll: anArray [
+
+	anArray withIndexDo: [ :clock :other |
+		clock > 0 ifTrue: [ (other <= clocks size and: [ (clocks at: other) >= clock ]) ifFalse: [ ^ false ] ] ].
+	^ true
+]
+
+{ #category : 'accessing' }
+ILProcess >> label [
+	^ label
+]
+
+{ #category : 'accessing' }
+ILProcess >> locationAt: slot for: aLog [
+
+	^ (self recordFor: aLog) locationAt: slot for: aLog
+]
+
+{ #category : 'accessing' }
+ILProcess >> mix: anInteger [
+	"Something happened to me that others could notice, or that I learned from them"
+
+	hash := self class mix: hash with: anInteger
+]
+
+{ #category : 'accessing' }
+ILProcess >> name [
+	"The name the test gave me, or a number that is the same in each run: `process 2` is the second one the test started, and `process 2.1` the first one started by that one"
+
+	^ (process instVarNamed: #name) ifNil: [ 'process ' , label ]
+]
+
+{ #category : 'accessing' }
+ILProcess >> newChildFor: aProcess index: anInteger [
+	| child |
+	child := self class on: aProcess id: self nextChildId index: anInteger.
+	child beChild: children of: self.
+	^ child
+]
+
+{ #category : 'accessing' }
+ILProcess >> nextChildId [
+	"The same in each run where I do the same"
+
+	children := children + 1.
+	^ self class mix: id with: children
+]
+
+{ #category : 'accessing' }
+ILProcess >> nextKey [
+
+	recordCount := recordCount + 1.
+	^ self class mix: id with: recordCount + 1000000
+]
+
+{ #category : 'accessing' }
+ILProcess >> note: aClock in: anArray [
+
+	| noted |
+	noted := anArray size < index
+		         ifTrue: [
+				         (Array new: index withAll: 0)
+					         replaceFrom: 1
+					         to: anArray size
+					         with: anArray
+					         startingAt: 1;
+					         yourself ]
+		         ifFalse: [ anArray ].
+	noted at: index put: aClock.
+	^ noted
+]
+
+{ #category : 'accessing' }
+ILProcess >> printOn: aStream [
+
+	super printOn: aStream.
+	aStream << '(' << self name asString << ')'
+]
+
+{ #category : 'accessing' }
+ILProcess >> process [
+
+	^ process
+]
+
+{ #category : 'accessing' }
+ILProcess >> progressFor: aLog [
+	"The location that stands for how far I am"
+
+	^ progress ifNil: [ progress := aLog newLocation: (self class mix: id with: 77) ]
+]
+
+{ #category : 'accessing' }
+ILProcess >> read: slot in: aLog [
+	"The first, second and fourth variables of a process say where it stands: the next one in its list, its context and its list"
+
+	(#( 1 2 4 ) includes: slot) ifTrue: [ ^ aLog observe: self ].
+	(self recordFor: aLog) read: slot in: aLog
+]
+
+{ #category : 'accessing' }
+ILProcess >> recordFor: aLog [
+
+	^ record ifNil: [ record := ILRecord key: (self class mix: id with: 78) ]
+]
+
+{ #category : 'accessing' }
+ILProcess >> rereads [
+	"How many steps in a row I only read again what I knew"
+
+	^ rereads
+]
+
+{ #category : 'accessing' }
+ILProcess >> rereads: anInteger [
+
+	rereads := anInteger
+]
+
+{ #category : 'accessing' }
+ILProcess >> setProcess: aProcess id: anInteger index: anIndex [
+	process := aProcess.
+	label := ''.
+	id := anInteger.
+	index := anIndex.
+	hash := anInteger.
+	clocks := Array new: anIndex withAll: 0.
+	clocks at: anIndex put: 1.
+	idle := children := recordCount := rereads := 0.
+	ended := started := false.
+	lastReads := IdentityDictionary new
+]
+
+{ #category : 'accessing' }
+ILProcess >> tick [
+	"What I do from now on is not known to those I told what I did before"
+
+	clocks at: index put: (clocks at: index) + 1
+]
+
+{ #category : 'accessing' }
+ILProcess >> waitsFor [
+	"The list I am in, or nil"
+
+	^ process instVarAt: 4
+]
+
+{ #category : 'accessing' }
+ILProcess >> write: slot in: aLog [
+
+	(#( 1 2 4 ) includes: slot) ifTrue: [ ^ aLog disturb: self ].
+	(self recordFor: aLog) write: slot in: aLog
+]

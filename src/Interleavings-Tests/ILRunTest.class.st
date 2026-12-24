@@ -1,0 +1,317 @@
+"
+I check that a run without any switch does what Pharo does. Most of my tests run a block twice, once in Pharo itself and once in a run, and compare the answers.
+"
+Class {
+	#name : 'ILRunTest',
+	#superclass : 'TestCase',
+	#category : 'Interleavings-Tests-Machine',
+	#package : 'Interleavings-Tests',
+	#tag : 'Machine'
+}
+
+{ #category : 'helpers' }
+ILRunTest >> assertAsInPharo: aBlock [
+	"The answer has to be a number, a boolean, a symbol or nil: the run puts back what it wrote in anything else"
+
+	| run |
+	run := self run: aBlock.
+	self assert: run failure printString equals: 'nil'.
+	self assert: run result equals: aBlock value
+]
+
+{ #category : 'helpers' }
+ILRunTest >> run: aBlock [
+	| run |
+	run := ILRun library: ILLibrary new strategy: ILStrategy new.
+	run run: aBlock.
+	^ run
+]
+
+{ #category : 'tests' }
+ILRunTest >> testArithmetic [
+	self
+		assertAsInPharo: [ 3 + 4 ];
+		assertAsInPharo: [ SmallInteger maxVal + 1 ];
+		assertAsInPharo: [ 100 factorial \\ 1000000007 ];
+		assertAsInPharo: [ (2.5 raisedTo: 7) + 4.5e10 sqrt ];
+		assertAsInPharo: [ 10 // 3 + (10 \\ 3) + (7 bitShift: 3) - (1/2) ]
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testAssertionIsAFailure [
+	self assert: (self run: [ self assert: 3 equals: 4 ]) failure kind equals: #assertion
+]
+
+{ #category : 'tests' }
+ILRunTest >> testClockStartsAtTheSameTime [
+	self assert: (self run: [ DateAndTime now asUTC year ]) result equals: 2000
+]
+
+{ #category : 'tests' }
+ILRunTest >> testCollections [
+	self
+		assertAsInPharo: [ ((1 to: 10) inject: 0 into: [ :a :b | a + b ]) + (#( 3 1 2 ) sorted at: 2) ];
+		assertAsInPharo: [ (Set withAll: 'hello world') size ];
+		assertAsInPharo: [ ('one two three' substrings collect: [ :each | each reversed ]) last asSymbol ];
+		assertAsInPharo: [ | dictionary | dictionary := Dictionary new. #( a b a ) do: [ :each | dictionary at: each update: [ :count | count + 1 ] initial: 1 ]. dictionary at: #a ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testCompiling [
+	self assertAsInPharo: [ (OCParser parseExpression: '3 + 4 foo: 5') allNodes size ]
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testDeadlock [
+	| failure |
+	failure := (self run: [
+		            | mutex |
+		            mutex := Mutex new.
+		            [ mutex critical: [ Semaphore new wait ] ] fork.
+		            Processor yield.
+		            mutex critical: [ 3 ] ]) failure.
+	self assert: failure kind equals: #deadlock.
+	self assert: (failure text includesSubstring: 'main waits for a mutex that process 1 holds').
+	self assert: (failure text includesSubstring: 'process 1 waits for a Semaphore')
+]
+
+{ #category : 'tests' }
+ILRunTest >> testDelayMovesTheClock [
+	| run |
+	run := self run: [ | start | start := Time microsecondClockValue. (Delay forSeconds: 3000) wait. Time microsecondClockValue - start ].
+	self assert: run result equals: 3000 * 1000000
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testEndlessLoop [
+	self assert: (self run: [ [ true ] whileTrue ]) failure kind equals: #endless
+]
+
+{ #category : 'tests' }
+ILRunTest >> testEnsure [
+	self assertAsInPharo: [
+		| x |
+		x := 1.
+		[ [ x := x * 10. 1 / 0 ] ensure: [ x := x + 1 ] ] on: ZeroDivide do: [ :error | x := x * 2 ].
+		x ]
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testErrorInAnotherProcessIsAFailure [
+	| failure |
+	failure := (self run: [ [ 1 / 0 ] fork. Processor yield ]) failure.
+	self assert: failure kind equals: #error.
+	self assert: failure processName equals: 'process 1'
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testErrorIsAFailure [
+	| failure |
+	failure := (self run: [ 1 / 0 ]) failure.
+	self assert: failure kind equals: #error.
+	self assert: (failure text includesSubstring: 'ZeroDivide')
+]
+
+{ #category : 'tests' }
+ILRunTest >> testExceptionFromAnotherProcess [
+	self assertAsInPharo: [
+		| process x |
+		process := [ [ Semaphore new wait ] on: Error do: [ :error | x := error messageText size ] ] fork.
+		Processor yield.
+		process signalException: (Error new messageText: 'four').
+		Processor yield.
+		x ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testExceptions [
+	self
+		assertAsInPharo: [ [ 1 / 0 ] on: ZeroDivide do: [ :error | error return: 5 ] ];
+		assertAsInPharo: [ [ Warning signal. 5 ] on: Warning do: [ :warning | warning resume: 3 ] ];
+		assertAsInPharo: [ [ [ 1 / 0 ] on: ZeroDivide do: [ :error | error pass ] ] on: Error do: [ :error | error return: 8 ] ];
+		assertAsInPharo: [ [ [ Warning signal ] on: Warning do: [ :warning | warning outer + 1 ] ] on: Warning do: [ :warning | warning resume: 8 ] ];
+		assertAsInPharo: [ | count | count := 0. [ count := count + 1. count < 3 ifTrue: [ Error signal ]. count ] on: Error do: [ :error | error retry ] ];
+		assertAsInPharo: [ [ nil foo ] on: MessageNotUnderstood do: [ :error | error message selector ] ]
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testFalseIsAFailure [
+	self assert: (self run: [ 3 = 4 ]) failure kind equals: #assertion
+]
+
+{ #category : 'tests' }
+ILRunTest >> testFork [
+	self assertAsInPharo: [
+		| x done |
+		x := 1.
+		done := Semaphore new.
+		[ x := x * 3. done signal ] fork.
+		[ x := x + 4. done signal ] fork.
+		done wait; wait.
+		x ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testIdentityHashesAreTheSameInEachRun [
+	| block |
+	block := [ | object | object := Object new. object identityHash ].
+	self assert: (self run: block) result equals: (self run: block) result
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testLimits [
+	"Each message names the method that leaves what the library controls"
+
+	{
+		([ FileLocator temp exists ] -> 'FilePlugin').
+		([ Smalltalk vm interpreterSourceVersion. Smalltalk garbageCollect ] -> 'garbageCollect').
+		([ Processor activeProcess priority. BitBlt toForm: (Form extent: 1 @ 1). (Form extent: 1 @ 1) fillBlack ] -> 'BitBlt') } do: [ :each |
+		self should: [ self run: each key ] raise: InterleavingLimit whoseDescriptionIncludes: each value description: each value ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testMonitor [
+	self assertAsInPharo: [
+		| monitor x |
+		monitor := Monitor new.
+		x := 0.
+		[ monitor critical: [ x := 5. monitor signal ] ] fork.
+		monitor critical: [ monitor waitUntil: [ x = 5 ]. x ] ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testMutex [
+	self assertAsInPharo: [
+		| x mutex done |
+		x := 1.
+		mutex := Mutex new.
+		done := Semaphore new.
+		[ mutex critical: [ x := x + 1. Processor yield. x := x * 4 ]. done signal ] fork.
+		[ mutex critical: [ mutex critical: [ x := x + 10 ] ]. done signal ] fork.
+		done wait; wait.
+		x ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testObjectsArePutBack [
+	| collection x |
+	collection := OrderedCollection with: 1.
+	x := 3.
+	self assert: (self run: [ collection add: 5; removeFirst. x := 8. collection first + x ]) result equals: 13.
+	self assert: collection asArray equals: #( 1 ).
+	self assert: x equals: 3
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testOutsideProcessIsALimit [
+	| process |
+	process := [  ] newProcess.
+	self should: [ self run: [ process resume ] ] raise: InterleavingLimit
+]
+
+{ #category : 'tests' }
+ILRunTest >> testPerform [
+	self
+		assertAsInPharo: [ 3 perform: #+ with: 4 ];
+		assertAsInPharo: [ 3 perform: #between:and: withArguments: #( 1 5 ) ];
+		assertAsInPharo: [ #( 1 2 ) perform: #size withArguments: #(  ) inSuperclass: Object ];
+		assertAsInPharo: [ [ :a :b :c :d | a + b + c + d ] valueWithArguments: #( 1 2 3 4 ) ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testPriorities [
+	self assertAsInPharo: [
+		| x done |
+		x := 1.
+		done := Semaphore new.
+		[ x := x * 7. done signal ] forkAt: Processor activePriority - 1.
+		[ x := x + 2 ] forkAt: Processor activePriority + 1.
+		x := x * 5.
+		done wait.
+		x ]
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testProcessLeftBehind [
+	| failure run |
+	failure := (self run: [ [ Semaphore new wait ] fork ]) failure.
+	self assert: failure kind equals: #leftBehind.
+	run := ILRun library: ILLibrary new strategy: ILStrategy new.
+	run
+		allowsLeftBehind: true;
+		run: [ [ Semaphore new wait ] fork ].
+	self deny: run hasFailed
+]
+
+{ #category : 'tests' }
+ILRunTest >> testProcessLocalVariables [
+	self assertAsInPharo: [
+		| x |
+		x := CurrentExecutionEnvironment value isNil.
+		x ]
+]
+
+{ #category : 'tests - failures' }
+ILRunTest >> testProcessNeverStartedIsNotLeftBehind [
+	self deny: (self run: [ [ 3 ] newProcess ]) hasFailed
+]
+
+{ #category : 'tests' }
+ILRunTest >> testReturnFromBlock [
+	self assertAsInPharo: [ (#( 1 2 3 ) detect: [ :each | each > 1 ]) + (#( 1 2 3 ) indexOf: 3) ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testSharedQueue [
+	self assertAsInPharo: [
+		| queue |
+		queue := SharedQueue new.
+		[ 1 to: 5 do: [ :each | queue nextPut: each ] ] fork.
+		(1 to: 5) inject: 0 into: [ :sum :each | sum * 2 + queue next ] ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testSuspendAndResume [
+	self assertAsInPharo: [
+		| process x |
+		x := 0.
+		process := [ [ x := x + 1. Processor yield ] repeat ] fork.
+		5 timesRepeat: [ Processor yield ].
+		process suspend.
+		Processor yield.
+		process resume.
+		Processor yield.
+		process terminate.
+		x ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testTerminate [
+	self
+		assertAsInPharo: [ | process | process := [ Semaphore new wait ] fork. Processor yield. process terminate. process isTerminated ];
+		assertAsInPharo: [ | process x | process := [ [ Semaphore new wait ] ensure: [ x := 3 ] ] fork. Processor yield. process terminate. x ];
+		assertAsInPharo: [ | process | process := [ 3 ] fork. process terminate. process isTerminated ];
+		assertAsInPharo: [ | x | x := 1. [ [ Processor activeProcess terminate ] ensure: [ x := 2 ] ] fork. Processor yield. x ];
+		assertAsInPharo: [ | process mutex | mutex := Mutex new. process := [ mutex critical: [ Semaphore new wait ] ] fork. Processor yield. process terminate. mutex critical: [ 4 ] ]
+]
+
+{ #category : 'tests' }
+ILRunTest >> testTimeouts [
+	self
+		assertAsInPharo: [ Semaphore new waitTimeoutMilliseconds: 5 ];
+		assertAsInPharo: [ [ (Delay forSeconds: 3) wait ] valueWithin: 5 milliSeconds onTimeout: [ 7 ] ];
+		assertAsInPharo: [ [ 6 ] valueWithin: 3 seconds onTimeout: [ 7 ] ].
+	self deny: (self run: [ | done | done := Semaphore new. [ (Delay forMilliseconds: 20) wait. done signal ] fork. done waitTimeoutMilliseconds: 50 ]) result
+]
+
+{ #category : 'tests' }
+ILRunTest >> testYield [
+	self assertAsInPharo: [
+		| x done |
+		x := 1.
+		done := Semaphore new.
+		[ x := x * 3. Processor yield. x := x * 5. done signal ] fork.
+		[ x := x + 4. Processor yield. x := x + 6. done signal ] fork.
+		done wait; wait.
+		x ]
+]
