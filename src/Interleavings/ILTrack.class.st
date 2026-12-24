@@ -27,7 +27,7 @@ ILTrack class >> label: aString process: aProcess passages: aCollection gates: a
 
 { #category : 'running' }
 ILTrack >> comeBy: aNumber in: aNativeRun [
-	"Nothing here may be code that a gate could be in, before I know that my process is held up. What it runs then is not part of the test"
+	"Nothing here may be code that a gate could be in, before I know that my process is held up. What it runs then is not part of the test. A deadline can end it with an exception"
 
 	| count passage |
 	isHeldUp ifTrue: [ ^ self ].
@@ -38,8 +38,7 @@ ILTrack >> comeBy: aNumber in: aNativeRun [
 	(passage isAt: aNumber count: count) ifFalse: [ ^ self ].
 	next := next + 1.
 	isHeldUp := true.
-	passage holdUpIn: aNativeRun.
-	isHeldUp := false
+	[ passage holdUpIn: aNativeRun ] ensure: [ isHeldUp := false ]
 ]
 
 { #category : 'testing' }
@@ -62,13 +61,6 @@ ILTrack >> isLeft [
 	self hasEnded ifTrue: [ ^ false ].
 	context := process instVarAt: 2.
 	^ context sender isNotNil or: [ context pc ~= context startpc ]
-]
-
-{ #category : 'testing' }
-ILTrack >> isSuspended [
-	"Whether my process is in no list, and could go on. Not asked about the active process"
-
-	^ self hasEnded not and: [ (process instVarAt: 4) isNil ]
 ]
 
 { #category : 'testing' }
@@ -95,6 +87,15 @@ ILTrack >> label: aString process: aProcess passages: aCollection gates: anInteg
 	next := 1.
 	children := 0.
 	isHeldUp := false
+]
+
+{ #category : 'order of the processes' }
+ILTrack >> moveTo: aProcessList [
+	"My process is ready, but Pharo does not know this list, so it does not go on. A process that terminates it, or signals an exception in it, puts it back into the line of Pharo as usual"
+
+	process suspend.
+	aProcessList add: process.
+	process instVarAt: 4 put: aProcessList
 ]
 
 { #category : 'accessing' }

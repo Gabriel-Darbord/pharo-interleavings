@@ -116,15 +116,16 @@ ILNativeRun >> isOver [
 
 { #category : 'order of the processes' }
 ILNativeRun >> letTimeGoByUntil: aBlock [
-	"The active process does not give its turn to another process of the test before aBlock answers true. The others of the image go on"
+	"The active process does not give its turn to another process of the test before aBlock answers true. The others of the image go on. The process that wakes up may stop this one, with an exception or for good"
 
 	| process ready |
 	process := thisProcess.
-	self arbitrate: [
-			ready := self readyExcept: process.
-			ready do: [ :each | each process suspend ] ].
-	aBlock whileFalse.
-	self arbitrate: [ self putBack: ready around: process ]
+	ready := ProcessList new.
+	[
+		self arbitrate: [ (self readyExcept: process) do: [ :each | each moveTo: ready ] ].
+		aBlock whileFalse ] ensure: [
+			process := thisProcess.
+			self arbitrate: [ self putBack: ready around: process ] ]
 ]
 
 { #category : 'initialization' }
@@ -135,14 +136,17 @@ ILNativeRun >> plan: aDictionary gates: anInteger duration: milliseconds [
 ]
 
 { #category : 'order of the processes' }
-ILNativeRun >> putBack: tracksBefore around: aProcess [
+ILNativeRun >> putBack: aProcessList around: aProcess [
 	"The timer interrupted aProcess. The virtual machine put it behind those that were ready, and then those that woke up behind it"
 
 	| awake |
 	awake := self readyExcept: aProcess.
 	awake do: [ :each | each process suspend ].
 	aProcess suspend.
-	tracksBefore do: [ :each | each isSuspended ifTrue: [ each process resume ] ].
+	aProcessList asArray do: [ :each |
+			each
+				suspend;
+				resume ].
 	aProcess resume.
 	awake do: [ :each | each process resume ]
 ]

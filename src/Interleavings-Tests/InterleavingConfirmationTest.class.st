@@ -49,6 +49,24 @@ InterleavingConfirmationTest >> testBlockOfAPlayground [
 ]
 
 { #category : 'tests' }
+InterleavingConfirmationTest >> testDeadlineOfTheProcessHeldUp [
+	"The deadline stops the process that waits at a gate for it. The same process has to be held up once more after that"
+
+	self
+		assertConfirmed: [
+				| account isLate |
+				account := ILAccountExample new.
+				isLate := false.
+				{
+					[
+						[ self printString ] valueWithin: 5 milliSeconds onTimeout: [ isLate := true ].
+						account deposit: 1 ].
+					[ account deposit: 1 ] } inParallel.
+				isLate not or: [ account balance = 2 ] ]
+		kind: #assertion
+]
+
+{ #category : 'tests' }
 InterleavingConfirmationTest >> testDeadlock [
 	self
 		assertConfirmed: [
