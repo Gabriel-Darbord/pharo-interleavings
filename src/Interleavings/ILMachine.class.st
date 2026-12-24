@@ -1015,8 +1015,12 @@ ILMachine >> readAll: anObject [
 
 { #category : 'primitives' }
 ILMachine >> receiver: anObject tryPrimitive: index withArguments: arguments [
-	<primitive: 118 error: reason>
-	failureCode := reason.
+	"Answer what the primitive answers, or myself when it fails. The form that takes the receiver as an argument does not work in the virtual machine of Pharo 13"
+
+	| result |
+	result := anObject tryPrimitive: index withArgs: arguments.
+	(result class == Array and: [ context isPrimFailToken: result ]) ifFalse: [ ^ result ].
+	failureCode := result last.
 	^ self
 ]
 
