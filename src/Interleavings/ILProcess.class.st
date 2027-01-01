@@ -196,6 +196,7 @@ ILProcess >> isTurningAt: aContext [
 	| stand |
 	rereads <= 3 ifTrue: [ ^ false ].
 	rereads > 30 ifTrue: [ ^ true ].
+	stands ifNil: [ stands := Set new ].
 	stand := self standAt: aContext.
 	(stands includes: stand) ifTrue: [ ^ true ].
 	stands add: stand.
@@ -348,9 +349,10 @@ ILProcess >> rereads [
 
 { #category : 'accessing' }
 ILProcess >> rereads: anInteger [
+	"Once I learn something new, I may come again to where I stood"
 
 	rereads := anInteger.
-	anInteger = 0 ifTrue: [ stands := Set new ]
+	anInteger = 0 ifTrue: [ stands := nil ]
 ]
 
 { #category : 'initialization' }

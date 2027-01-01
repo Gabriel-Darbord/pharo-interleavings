@@ -9,6 +9,17 @@ Class {
 	#tag : 'Core'
 }
 
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> assert: aBlock failsAfterSwitches: count [
+	"The search finds that aBlock can answer false, with a schedule of count switches"
+
+	| report |
+	report := InterleavingExplorer new check: aBlock.
+	self assert: report hasFailed.
+	self assert: report failure kind equals: #assertion.
+	self assert: report schedule size equals: count
+]
+
 { #category : 'tests' }
 InterleavingExplorerTest >> countAll: aBlock [
 	| report |
@@ -39,6 +50,45 @@ InterleavingExplorerTest >> depositSafely [
 	  account := ILAccountExample new.
 	  { [ account depositSafely: 1 ]. [ account depositSafely: 1 ] } inParallel.
 	  account balance = 2 ]
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> rereading: aBlock [
+	"Answer a test where a process reads a flag and gives its turn away at once. When the main process is interrupted before each of its two steps, the other one goes on with aBlock, and has only known values to read. The answer of aBlock is that of the test"
+
+	^ [
+		  | flag done answer |
+		  flag := false.
+		  done := Semaphore new.
+		  [
+			  flag ifFalse: [ Processor yield ].
+			  answer := aBlock value: [ flag ].
+			  done signal ] fork.
+		  1 to: 2 do: [ :each |  ].
+		  flag := true.
+		  done wait.
+		  answer ]
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> rereadingThen: aBlock [
+	"Answer a test where a process reads a flag many times, and then evaluates aBlock with a number that the main process writes. It fails only when the process is interrupted in its last loop, after the first turn"
+
+	^ [
+		  | flag number done misses |
+		  flag := false.
+		  number := misses := 0.
+		  done := Semaphore new.
+		  [
+			  1 to: 35 do: [ :each | flag ifTrue: [ each ] ].
+			  aBlock value: [ number ].
+			  1 to: 2 do: [ :each | flag ifFalse: [ misses := misses + 1 ] ].
+			  done signal ] fork.
+		  number := 0.
+		  1 to: 2 do: [ :each |  ].
+		  flag := true.
+		  done wait.
+		  misses ~= 1 ]
 ]
 
 { #category : 'tests' }
@@ -89,6 +139,13 @@ InterleavingExplorerTest >> testDeadlockSaysWhoWaitsForWhom [
 				          [ b critical: [ a critical: [ ] ] ] } inParallel ].
 	self assert: (report failure text includesSubstring: 'process 1 waits for a mutex that process 2 holds').
 	self assert: (report failure text includesSubstring: 'process 2 waits for a mutex that process 1 holds')
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testFreshReadBeforeYieldEndsTheRereads [
+	"The process learns something new, and gives its turn away before its next step"
+
+	self assert: (self rereadingThen: [ :number | number value = 0 ifTrue: [ Processor yield ] ]) failsAfterSwitches: 3
 ]
 
 { #category : 'tests' }
@@ -241,6 +298,50 @@ InterleavingExplorerTest >> testReplayOfAnotherTest [
 	| report |
 	report := InterleavingExplorer new check: (self deposit: 2).
 	self should: [ InterleavingExplorer new replay: report schedule of: self depositSafely ] raise: InterleavingMismatch
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testRereadingUpToTheLastTurn [
+	"The test fails only when the process is interrupted before the last turn of its loop"
+
+	self
+		assert: (self rereading: [ :flag |
+					 | misses |
+					 misses := 0.
+					 1 to: 6 do: [ :each | flag value ifFalse: [ misses := misses + 1 ] ].
+					 misses ~= 5 ])
+		failsAfterSwitches: 3
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testRereadingWhatIsKnown [
+	"The process did nothing else since it got its first turn"
+
+	| test explorer report |
+	test := self rereading: [ :flag |
+			        1 to: 5 do: [ :each | flag value ].
+			        flag value ].
+	explorer := InterleavingExplorer new.
+	report := explorer check: test.
+	self assert: report failure kind equals: #assertion.
+	self assert: report schedule size equals: 2.
+	self assert: (explorer replay: report schedule of: test) failure printString equals: report failure printString
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testRereadingWithoutEnd [
+	"The process waits in a loop, and the search says so"
+
+	| report |
+	report := InterleavingExplorer new
+		          maxSchedules: 100;
+		          randomSchedules: 100;
+		          check: (self rereading: [ :flag |
+						           [ flag value ] whileFalse.
+						           true ]).
+	self assert: report failure isNil.
+	self deny: report isComplete.
+	self assert: (report coverage includesSubstring: 'a process that waits in a loop')
 ]
 
 { #category : 'tests' }
@@ -398,4 +499,11 @@ InterleavingExplorerTest >> testWaitingInALoopThatYields [
 		          flag ].
 	self assert: report failure isNil.
 	self assert: report isComplete
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testYieldEndsTheRereads [
+	"To give the turn away is more than to read again"
+
+	self assert: (self rereadingThen: [ :number | Processor yield ]) failsAfterSwitches: 3
 ]

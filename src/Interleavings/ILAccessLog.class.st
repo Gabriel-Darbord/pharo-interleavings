@@ -32,8 +32,10 @@ ILAccessLog >> advance: anILProcess [
 
 { #category : 'recording' }
 ILAccessLog >> beVisible [
+	"The current process did more than read again what it knew. Tell it now: it may give its turn away before its next step, which then belongs to another process"
 
-	visible := fresh := true
+	visible := fresh := true.
+	current rereads: 0
 ]
 
 { #category : 'recording' }
@@ -151,7 +153,7 @@ ILAccessLog >> readLocation: aLocation [
 ILAccessLog >> readShared: aLocation [
 
 	visible := true.
-	(current isNewRead: aLocation) ifTrue: [ fresh := true ].
+	(current isNewRead: aLocation) ifTrue: [ self beVisible ].
 	current
 		mix: aLocation writeHash;
 		join: aLocation writeClocks;
