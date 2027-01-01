@@ -23,3 +23,5 @@
 - Pharo 13, 14 and 15.
 - Fix an error that stopped a search or a replay when a process only read again what
   it knew before.
+- Find failures that need a switch after a process read known values many times, did
+  something else, and gave its turn away at once.
