@@ -21,3 +21,5 @@
 - Stop with the name of the method when a test leaves what the library controls.
 - Put back every object of the image that a run changes.
 - Pharo 13, 14 and 15.
+- Fix an error that stopped a search or a replay when a process only read again what
+  it knew before.

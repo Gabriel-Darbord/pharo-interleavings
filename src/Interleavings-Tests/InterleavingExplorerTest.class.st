@@ -41,6 +41,24 @@ InterleavingExplorerTest >> depositSafely [
 	  account balance = 2 ]
 ]
 
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> rereading: aBlock [
+	"Answer a test where a process reads a flag and gives its turn away at once. When the main process is interrupted before each of its two steps, the other one goes on with aBlock, and has only known values to read. The answer of aBlock is that of the test"
+
+	^ [
+		  | flag done answer |
+		  flag := false.
+		  done := Semaphore new.
+		  [
+			  flag ifFalse: [ Processor yield ].
+			  answer := aBlock value: [ flag ].
+			  done signal ] fork.
+		  1 to: 2 do: [ :each |  ].
+		  flag := true.
+		  done wait.
+		  answer ]
+]
+
 { #category : 'tests' }
 InterleavingExplorerTest >> testAllSchedulesWhenRight [
 	| report |
@@ -241,6 +259,52 @@ InterleavingExplorerTest >> testReplayOfAnotherTest [
 	| report |
 	report := InterleavingExplorer new check: (self deposit: 2).
 	self should: [ InterleavingExplorer new replay: report schedule of: self depositSafely ] raise: InterleavingMismatch
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testRereadingUpToTheLastTurn [
+	"The test fails only when the process is interrupted before the last turn of its loop"
+
+	| test report |
+	test := self rereading: [ :flag |
+			        | misses |
+			        misses := 0.
+			        1 to: 6 do: [ :each | flag value ifFalse: [ misses := misses + 1 ] ].
+			        misses ~= 5 ].
+	report := InterleavingExplorer new check: test.
+	self assert: report failure kind equals: #assertion.
+	self assert: report schedule size equals: 3
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testRereadingWhatIsKnown [
+	"The process did nothing else since it got its first turn"
+
+	| test explorer report |
+	test := self rereading: [ :flag |
+			        1 to: 5 do: [ :each | flag value ].
+			        flag value ].
+	explorer := InterleavingExplorer new.
+	report := explorer check: test.
+	self assert: report failure kind equals: #assertion.
+	self assert: report schedule size equals: 2.
+	self assert: (explorer replay: report schedule of: test) failure printString equals: report failure printString
+]
+
+{ #category : 'tests - exploring' }
+InterleavingExplorerTest >> testRereadingWithoutEnd [
+	"The process waits in a loop, and the search says so"
+
+	| report |
+	report := InterleavingExplorer new
+		          maxSchedules: 100;
+		          randomSchedules: 100;
+		          check: (self rereading: [ :flag |
+						           [ flag value ] whileFalse.
+						           true ]).
+	self assert: report failure isNil.
+	self deny: report isComplete.
+	self assert: (report coverage includesSubstring: 'a process that waits in a loop')
 ]
 
 { #category : 'tests' }
